@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin : journal d'exploitation</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--bd:#334155;--tx:#e2e8f0;--mu:#a8b3c7;--ac:#38bdf8}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header,main{max-width:1200px;margin:auto;padding:12px 16px}header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0;flex:1}.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
+.kpi b{display:block;font-size:24px}.kpi span,.mu{color:var(--mu)}
+.bar{display:flex;align-items:center;gap:8px;margin:3px 0}.bar i{display:block;height:10px;background:var(--ac);border-radius:3px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+input,select,textarea,button{font:inherit;color:var(--tx);background:#0b1220;border:1px solid var(--bd);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.on{background:var(--ac);color:#06202e}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.tablewrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+td button.link{background:none;border:0;padding:0;text-align:left;color:var(--tx);text-decoration:underline dotted}
+.b{padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;color:#0b1220}
+.b-INFO{background:#93c5fd}.b-WARNING{background:#fbbf24}.b-ERROR{background:#fb923c}.b-CRITICAL{background:#f87171}
+.st-resolved{color:#4ade80}.st-in_progress{color:#fbbf24}.st-open{color:#f87171}
+dialog{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:10px;width:min(760px,95vw);max-height:90vh}
+dialog::backdrop{background:#000a}dl{display:grid;grid-template-columns:140px 1fr;gap:4px 10px}dt{color:var(--mu)}dd{margin:0;word-break:break-word}
+pre{background:#0b1220;padding:8px;border-radius:6px;overflow:auto;max-height:180px;margin:4px 0}
+.ev{display:flex;gap:10px;padding:5px 0;border-left:3px solid var(--bd);padding-left:10px;margin-left:6px}
+.root{border-color:#f87171}.hide{display:none}#login{max-width:340px;margin:60px auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Journal d'exploitation</h1>
+  <label><input type="checkbox" id="auto" checked> Actualisation auto (10 s)</label>
+  <button id="logout" class="hide">Déconnexion</button>
+</header>
+<main>
+<form id="login" class="card hide">
+  <label for="tok">Mot de passe administrateur</label><br><br>
+  <input type="password" id="tok" autocomplete="current-password" style="width:100%"><br><br>
+  <button type="submit">Entrer</button> <span id="loginErr" class="mu" role="alert"></span>
+</form>
+
+<div id="app" class="hide">
+  <div class="kpis" id="kpis"></div>
+  <div class="card" id="bars" aria-label="Erreurs par composant"></div>
+  <div class="filters">
+    <select id="period" aria-label="Période">
+      <option value="24h">Dernières 24 h</option><option value="yesterday">Hier</option><option value="1h">Dernière heure</option>
+      <option value="7d">7 jours</option><option value="all">Tout</option></select>
+    <select id="sev" aria-label="Gravité"><option value="">Toutes gravités</option><option>CRITICAL</option><option>ERROR</option><option>WARNING</option><option>INFO</option></select>
+    <select id="comp" aria-label="Composant"><option value="">Tous composants</option></select>
+    <select id="st" aria-label="Statut"><option value="">Tous statuts</option><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="resolved">Résolu</option></select>
+    <select id="sort" aria-label="Tri"><option value="recent">Plus récents</option><option value="severity">Plus graves</option></select>
+    <input id="q" type="search" placeholder="Rechercher…" aria-label="Rechercher">
+    <button id="exCsv">Export CSV</button><button id="exJson">Export JSON</button>
+  </div>
+  <div class="filters" role="tablist">
+    <button id="tabLogs" class="on" role="tab">Journal</button><button id="tabInc" role="tab">Incidents (chaînes)</button>
+  </div>
+  <div id="vLogs" class="card tablewrap"></div>
+  <div id="vInc" class="hide"></div>
+</div>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+let TOKEN = sessionStorage.getItem("ndi_admin") || "", timer = null; const known = new Set();
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) { if (k === "class") e.className = attrs[k]; else if (k.startsWith("on")) e.addEventListener(k.slice(2), attrs[k]); else e.setAttribute(k, attrs[k]); }
+  for (const c of kids.flat()) if (c != null) e.append(c);   // append(string) = texte, jamais du HTML
+  return e;
+}
+const fmt = ts => new Date(ts).toLocaleString("fr-FR");
+async function api(path, opt = {}) {
+  const r = await fetch(path, { ...opt, headers: { "X-Admin-Token": TOKEN, "Content-Type": "application/json" } });
+  if (r.status === 401) { logout(); throw new Error("401"); }
+  return r;
+}
+function period() {
+  const v = $("period").value, now = new Date();
+  if (v === "1h") return { hours: 1 }; if (v === "24h") return { hours: 24 }; if (v === "7d") return { hours: 168 };
+  if (v === "yesterday") { const e = new Date(now); e.setHours(0, 0, 0, 0); const s = new Date(e); s.setDate(s.getDate() - 1); return { since: s.toISOString(), until: e.toISOString() }; }
+  return {};
+}
+function qs(extra = {}) {
+  const p = new URLSearchParams();
+  Object.entries({ ...period(), severity: $("sev").value, component: $("comp").value, status: $("st").value, q: $("q").value.trim(), ...extra })
+    .forEach(([k, v]) => { if (v !== "" && v != null) p.set(k, v); });
+  return p.toString();
+}
+function logout() { TOKEN = ""; sessionStorage.removeItem("ndi_admin"); $("app").classList.add("hide"); $("logout").classList.add("hide"); $("login").classList.remove("hide"); }
+
+async function load() {
+  if (!TOKEN) return;
+  try {
+    const [lg, st, inc] = await Promise.all([
+      api("/api/logs?limit=200&sort=" + $("sort").value + "&" + qs()).then(r => r.json()),
+      api("/api/stats?" + qs()).then(r => r.json()), api("/api/incidents?" + qs()).then(r => r.json())]);
+    $("login").classList.add("hide"); $("app").classList.remove("hide"); $("logout").classList.remove("hide");
+    renderStats(st); renderLogs(lg.items); renderInc(inc);
+  } catch (e) { if (e.message !== "401") console.error(e); }
+}
+function renderStats(s) {
+  const bad = (s.by_severity.ERROR || 0) + (s.by_severity.CRITICAL || 0);
+  $("kpis").replaceChildren(...[["Événements", s.total], ["Erreurs + critiques", bad], ["Non résolus", s.open],
+    ["Temps moyen de résolution", s.mttr_minutes == null ? "n/a" : s.mttr_minutes + " min"]].map(([l, v]) => h("div", { class: "card kpi" }, h("b", {}, v), h("span", {}, l))));
+  Object.keys(s.by_component).forEach(c => known.add(c));
+  const cur = $("comp").value;
+  $("comp").replaceChildren(h("option", { value: "" }, "Tous composants"), ...[...known].sort().map(c => h("option", { value: c }, c)));
+  $("comp").value = cur;
+  const max = Math.max(1, ...Object.values(s.by_component));
+  $("bars").replaceChildren(...Object.entries(s.by_component).map(([c, n]) =>
+    h("div", { class: "bar" }, h("span", { style: "width:140px" }, c), h("i", { style: `width:${Math.round(n / max * 60)}%` }), h("span", { class: "mu" }, n))));
+}
+const badge = s => h("span", { class: "b b-" + s }, s);
+function renderLogs(items) {
+  if (!items.length) return $("vLogs").replaceChildren(h("p", { class: "mu" }, "Aucun événement pour ces filtres."));
+  $("vLogs").replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, ...["Heure", "Gravité", "Composant", "Message", "×", "Statut"].map(x => h("th", {}, x)))),
+    h("tbody", {}, ...items.map(l => h("tr", {}, h("td", {}, fmt(l.ts)), h("td", {}, badge(l.severity)), h("td", {}, l.component),
+      h("td", {}, h("button", { class: "link", onclick: () => openDetail(l.id) }, l.message)),
+      h("td", { class: "mu" }, l.occurrences > 1 ? "×" + l.occurrences : ""), h("td", { class: "st-" + l.status }, l.status))))));
+}
+function renderInc(list) {
+  if (!list.length) return $("vInc").replaceChildren(h("p", { class: "mu" }, "Aucune chaîne d'événements (même correlation ID) sur la période."));
+  $("vInc").replaceChildren(...list.map(i => {
+    const t0 = new Date(i.events[0].ts);
+    return h("div", { class: "card", style: "margin-bottom:10px" },
+      h("b", {}, `Incident ${i.correlation_id} : ${i.n} événements en ${Math.round((new Date(i.last_ts) - t0) / 1000)} s`),
+      h("div", { class: "mu" }, "Début : " + fmt(i.first_ts)),
+      ...i.events.map((e, k) => h("div", { class: "ev" + (k === 0 ? " root" : "") },
+        h("span", { class: "mu", style: "width:50px" }, "+" + Math.round((new Date(e.ts) - t0) / 1000) + " s"), badge(e.severity), h("b", {}, e.component),
+        h("button", { class: "link", style: "background:none;border:0;color:inherit;text-align:left;text-decoration:underline dotted;cursor:pointer", onclick: () => openDetail(e.id) }, e.message),
+        k === 0 ? h("span", { class: "mu" }, "← cause racine probable") : null)));
+  }));
+}
+async function openDetail(id) {
+  const l = await api("/api/logs/" + id).then(r => r.json()), d = l.diagnosis, dlg = $("dlg");
+  const row = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
+  const status = h("select", { id: "fStatus" }, ...[["open", "Ouvert"], ["in_progress", "En cours"], ["resolved", "Résolu"]].map(([v, t]) => h("option", { value: v }, t)));
+  status.value = l.status;
+  const who = h("input", { id: "fWho", placeholder: "Responsable" }), note = h("textarea", { id: "fNote", rows: "2", style: "width:100%", placeholder: "Notes" });
+  who.value = l.assignee || ""; note.value = l.note || "";
+  dlg.replaceChildren(
+    h("h2", { id: "dlgTitle" }, "Événement #" + l.id), h("dl", {},
+      ...row("Heure", fmt(l.ts) + " (" + l.ts + ")"), ...row("Gravité", badge(l.severity)), ...row("Source / composant", l.source + " / " + l.component),
+      ...row("Message", l.message), ...row("Cause probable", d.cause), ...row("Action proposée", d.action),
+      ...row("Escalade", d.escalate === "dev" ? "Transmettre aux développeurs" : "Intervention exploitation"),
+      ...row("Page", l.url || "n/a"), ...row("Navigateur", l.user_agent || "n/a"), ...row("Version", l.app_version || "n/a"),
+      ...row("Session", l.session_id || "n/a"), ...row("Occurrences", l.occurrences),
+      ...row("Correlation ID", l.correlation_id ? h("button", { onclick: () => { dlg.close(); $("q").value = ""; chain(l.correlation_id); } }, l.correlation_id + " : voir la chaîne") : "n/a")),
+    l.breadcrumbs ? h("div", {}, h("b", {}, "Fil d'Ariane (dernières actions)"), h("pre", {}, l.breadcrumbs.map(b => `${b.t.slice(11, 19)}  ${b.type}  ${b.msg}`).join("\n"))) : null,
+    l.stack ? h("div", {}, h("b", {}, "Stack"), h("pre", {}, l.stack)) : null,
+    l.extra ? h("div", {}, h("b", {}, "Contexte"), h("pre", {}, JSON.stringify(l.extra, null, 1))) : null,
+    h("div", { class: "filters" }, status, who), note,
+    h("div", { class: "filters" },
+      h("button", { onclick: async () => { await api("/api/logs/" + id, { method: "PATCH", body: JSON.stringify({ status: status.value, assignee: who.value, note: note.value }) }); dlg.close(); load(); } }, "Enregistrer"),
+      h("button", { onclick: () => copy(report(l)) }, "Copier le rapport"), h("button", { onclick: () => dlg.close() }, "Fermer (Échap)")));
+  dlg.showModal();
+}
+function chain(cid) { $("period").value = "all"; showTab("inc"); $("q").value = ""; load(); }
+function report(l) {
+  const d = l.diagnosis;
+  return `RAPPORT D'INCIDENT #${l.id}\nHeure : ${l.ts}\nGravité : ${l.severity}\nComposant : ${l.component}\nMessage : ${l.message}\nCause probable : ${d.cause}\nAction : ${d.action}\nCorrelation ID : ${l.correlation_id || "n/a"}\nPage : ${l.url || "n/a"}\n\nStack :\n${l.stack || "n/a"}`;
+}
+function copy(t) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).catch(() => { const a = h("textarea", {}); a.value = t; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); }); }
+async function download(fmt) {
+  const r = await api("/api/export?format=" + fmt + "&" + qs()), a = h("a", { href: URL.createObjectURL(await r.blob()), download: "logs." + fmt });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function showTab(t) { $("vLogs").classList.toggle("hide", t !== "logs"); $("vInc").classList.toggle("hide", t !== "inc"); $("tabLogs").classList.toggle("on", t === "logs"); $("tabInc").classList.toggle("on", t === "inc"); }
+
+$("login").addEventListener("submit", async e => { e.preventDefault(); TOKEN = $("tok").value; sessionStorage.setItem("ndi_admin", TOKEN); $("loginErr").textContent = ""; await load(); if (!TOKEN) $("loginErr").textContent = "Mot de passe incorrect"; });
+$("logout").onclick = logout; $("exCsv").onclick = () => download("csv"); $("exJson").onclick = () => download("json");
+$("tabLogs").onclick = () => showTab("logs"); $("tabInc").onclick = () => showTab("inc");
+["period", "sev", "comp", "st", "sort"].forEach(i => $(i).addEventListener("change", load)); $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+setInterval(() => { if ($("auto").checked && !$("dlg").open && TOKEN) load(); }, 10000);
+if (TOKEN) load(); else logout();
+</script>
+</body>
+</html>

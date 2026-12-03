@@ -1,0 +1,1734 @@
+<!DOCTYPE html>
+<html lang="fr" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Observabilité & Logs | Un café, deux sucres, trois erreurs</title>
+    <!-- Chargement de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <!-- Polices Inter et JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#131b2e',
+                            950: '#050811',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #050811;
+            background-image:
+                radial-gradient(ellipse 75% 45% at 50% -10%, rgba(99, 102, 241, 0.20), transparent),
+                radial-gradient(ellipse 45% 35% at 90% 5%, rgba(6, 182, 212, 0.10), transparent),
+                radial-gradient(ellipse 45% 35% at 10% 15%, rgba(168, 85, 247, 0.08), transparent);
+        }
+        .bg-grid-pattern {
+            background-image: linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 36px 36px;
+        }
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #050811;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #273249;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b4b6b;
+        }
+        @keyframes pulse-steam {
+            0%, 100% { opacity: 1; transform: translateY(0); }
+            50% { opacity: 0.65; transform: translateY(-2px); }
+        }
+        .coffee-steam {
+            animation: pulse-steam 2.2s infinite ease-in-out;
+        }
+        .glass-panel {
+            background: linear-gradient(180deg, rgba(17, 25, 45, 0.78) 0%, rgba(11, 17, 32, 0.82) 100%);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+        @keyframes fadeSlideUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes modalPopIn {
+            from { opacity: 0; transform: scale(0.96) translateY(8px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes auraFloat {
+            0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.45; }
+            50% { transform: translate(24px, 14px) scale(1.06); opacity: 0.7; }
+        }
+        @keyframes shimmerSlide {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        .animate-fade-up {
+            animation: fadeSlideUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .animate-modal-in {
+            animation: modalPopIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .animate-aura {
+            animation: auraFloat 9s ease-in-out infinite;
+        }
+        .animate-shimmer {
+            background-size: 200% 100%;
+            animation: shimmerSlide 3.5s linear infinite;
+        }
+        .kpi-card {
+            transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+        }
+        .kpi-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 14px 30px -10px rgba(99, 102, 241, 0.18);
+        }
+    </style>
+</head>
+<body class="text-slate-100 font-sans min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white antialiased relative">
+    <div class="fixed inset-0 bg-grid-pattern pointer-events-none [mask-image:linear-gradient(to_bottom,white,transparent_75%)]"></div>
+    <div class="fixed -top-24 left-1/4 w-96 h-96 rounded-full bg-indigo-600/15 blur-3xl pointer-events-none animate-aura"></div>
+    <div class="fixed top-20 right-1/5 w-72 h-72 rounded-full bg-cyan-500/10 blur-3xl pointer-events-none animate-aura" style="animation-delay: -4s;"></div>
+
+    <!-- Barre de navigation supérieure -->
+    <header class="bg-slate-950/75 backdrop-blur-2xl border-b border-white/[0.08] sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <!-- Logo et Titre du Défi -->
+                <div class="flex items-center gap-3.5">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-500 p-[1px] shadow-lg shadow-indigo-500/25 shrink-0">
+                        <div class="w-full h-full rounded-[15px] bg-slate-950/60 backdrop-blur flex items-center justify-center">
+                            <svg class="w-5 h-5 text-indigo-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                            </svg>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h1 class="text-lg sm:text-xl font-extrabold bg-gradient-to-r from-white via-slate-100 to-indigo-200 bg-clip-text text-transparent tracking-tight">LogPulse — Diagnostic Système</h1>
+                            <span class="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-400/25">
+                                Nuit de l'Info · Campus La Futaie
+                            </span>
+                            <span class="px-2.5 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-400/25 flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                Capture multi-niveaux active
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">Défi : « Un café, deux sucres, trois erreurs dans les logs »</p>
+                    </div>
+                </div>
+
+                <!-- Sélecteur d'onglets + SDK -->
+                <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                    <button onclick="openSdkModal()" class="px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-200 text-xs font-semibold border border-white/[0.09] transition flex items-center gap-2 shadow-sm">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path>
+                        </svg>
+                        <span>Intégration SDK</span>
+                    </button>
+
+                    <div class="flex bg-slate-900/90 p-1 rounded-xl border border-white/[0.08] flex-1 lg:flex-initial shadow-inner">
+                        <button id="tab-admin" onclick="switchTab('admin')" class="flex-1 lg:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-600/25">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                            </svg>
+                            <span>Tableau de bord Admin</span>
+                            <span id="badge-errors-count" class="px-2 py-0.5 text-xs rounded-full bg-rose-500 text-white font-mono shadow-sm">3</span>
+                        </button>
+                        <button id="tab-simulator" onclick="switchTab('simulator')" class="flex-1 lg:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:text-white">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                            </svg>
+                            <span>Simulateur d'application</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenu Principal -->
+    <main class="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- =================================================================== -->
+        <!-- ONGLET 1 : TABLEAU DE BORD ADMIN (Admin Diagnostics Dashboard) -->
+        <!-- =================================================================== -->
+        <section id="view-admin" class="space-y-5 animate-fade-up">
+            
+            <!-- Bannière d'état du café et contexte d'exploitation -->
+            <div class="relative overflow-hidden bg-gradient-to-r from-amber-500/[0.12] via-slate-900/85 to-slate-900/90 border border-amber-400/25 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-xl shadow-black/30">
+                <div class="flex items-start sm:items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/25 to-orange-500/15 border border-amber-400/35 flex items-center justify-center text-2xl shrink-0 coffee-steam shadow-inner">
+                        ☕
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-3 flex-wrap">
+                            <h2 class="text-base sm:text-lg font-bold text-amber-300 tracking-tight" id="coffee-status-title">
+                                Température du café : 82°C — Encore bien chaud !
+                            </h2>
+                            <div class="hidden sm:flex items-center gap-1.5 bg-slate-950/60 px-2.5 py-1 rounded-full border border-amber-400/20">
+                                <span class="w-16 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                    <span class="block h-full w-[88%] rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-orange-400 animate-shimmer"></span>
+                                </span>
+                                <span class="text-[10px] font-mono text-amber-300">Chaud</span>
+                            </div>
+                        </div>
+                        <p class="text-sm text-slate-300/90 mt-0.5">
+                            Message laissé hier : <span class="italic text-amber-100/90">« Des utilisateurs ont dit que ça a planté hier. »</span> — Retrouvez les erreurs des derniers jours par couche technique, heure exacte et composant.
+                        </p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end shrink-0">
+                    <button onclick="exportLogs('json')" class="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-200 text-xs font-semibold border border-white/[0.09] transition flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        <span>Export JSON</span>
+                    </button>
+                    <button onclick="exportLogs('csv')" class="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-200 text-xs font-semibold border border-white/[0.09] transition flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                        </svg>
+                        <span>Export CSV</span>
+                    </button>
+                    <button onclick="clearAllLogs()" class="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold border border-rose-500/25 transition">
+                        Effacer les logs
+                    </button>
+                </div>
+            </div>
+
+            <!-- Cartes KPI -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="glass-panel kpi-card border border-white/[0.08] hover:border-indigo-400/35 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/25 relative overflow-hidden">
+                    <div class="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-400"></div>
+                    <div class="flex items-center justify-between">
+                        <div class="text-slate-400 text-[11px] font-bold uppercase tracking-wider">Total des logs (7j)</div>
+                        <div class="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center text-indigo-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"></path></svg>
+                        </div>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-extrabold text-white mt-2 font-mono tabular-nums" id="kpi-total">0</div>
+                    <div class="text-xs text-slate-500 mt-1">Événements multi-niveaux</div>
+                </div>
+                <div class="glass-panel kpi-card border border-rose-500/25 hover:border-rose-400/50 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/25 relative overflow-hidden">
+                    <div class="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-rose-500 to-orange-500"></div>
+                    <div class="flex items-center justify-between">
+                        <div class="text-rose-400 text-[11px] font-bold uppercase tracking-wider">Erreurs critiques (ERROR)</div>
+                        <div class="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-400/25 flex items-center justify-center text-rose-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                        </div>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-extrabold text-rose-400 mt-2 font-mono tabular-nums" id="kpi-errors">0</div>
+                    <div class="text-xs text-rose-300/70 mt-1">Incidents actifs à traiter</div>
+                </div>
+                <div class="glass-panel kpi-card border border-amber-500/25 hover:border-amber-400/50 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/25 relative overflow-hidden">
+                    <div class="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-amber-400 to-yellow-500"></div>
+                    <div class="flex items-center justify-between">
+                        <div class="text-amber-400 text-[11px] font-bold uppercase tracking-wider">Avertissements (WARN)</div>
+                        <div class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-extrabold text-amber-400 mt-2 font-mono tabular-nums" id="kpi-warnings">0</div>
+                    <div class="text-xs text-amber-300/70 mt-1">Alertes de performance</div>
+                </div>
+                <div class="glass-panel kpi-card border border-emerald-500/25 hover:border-emerald-400/50 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/25 relative overflow-hidden">
+                    <div class="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-emerald-400 to-teal-500"></div>
+                    <div class="flex items-center justify-between">
+                        <div class="text-emerald-400 text-[11px] font-bold uppercase tracking-wider">Temps moyen de diagnostic</div>
+                        <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                    </div>
+                    <div class="text-2xl sm:text-3xl font-extrabold text-emerald-400 mt-2 font-mono tabular-nums">&lt; 2 min</div>
+                    <div class="text-xs text-emerald-300/70 mt-1">Cause racine pré-analysée</div>
+                </div>
+            </div>
+
+            <!-- Couverture Multi-Niveaux (Architecture Layers) -->
+            <div class="glass-panel border border-white/[0.08] rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/25">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Répartition par niveau d'architecture (cliquez pour filtrer)</h3>
+                    <span class="text-xs text-slate-500 font-medium">4 couches surveillées en continu</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" id="layer-cards">
+                    <!-- Généré dynamiquement -->
+                </div>
+            </div>
+
+            <!-- Barre de recherche et filtres (incluant Période & Couche) -->
+            <div class="glass-panel border border-white/[0.08] rounded-2xl p-4 shadow-lg shadow-black/25">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                    <!-- Recherche instantanée -->
+                    <div class="sm:col-span-2 lg:col-span-4 relative">
+                        <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                        </svg>
+                        <input type="text" id="filter-search" oninput="renderLogs()" placeholder="Rechercher message, SQL, Request ID, fichier..." class="w-full bg-slate-950/90 border border-white/[0.1] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:outline-none transition">
+                    </div>
+
+                    <!-- Filtre par Période (derniers jours) -->
+                    <div class="lg:col-span-2">
+                        <select id="filter-period" onchange="renderLogs()" class="w-full bg-slate-950/90 border border-white/[0.1] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 rounded-xl py-2.5 px-3 text-sm text-slate-200 focus:outline-none transition">
+                            <option value="ALL">Période : Toutes</option>
+                            <option value="TODAY">Aujourd'hui</option>
+                            <option value="YESTERDAY">Hier</option>
+                            <option value="3DAYS">3 derniers jours</option>
+                            <option value="7DAYS">7 derniers jours</option>
+                        </select>
+                    </div>
+
+                    <!-- Filtre par Niveau / Couche -->
+                    <div class="lg:col-span-2">
+                        <select id="filter-layer" onchange="renderLogs()" class="w-full bg-slate-950/90 border border-white/[0.1] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 rounded-xl py-2.5 px-3 text-sm text-slate-200 focus:outline-none transition">
+                            <option value="ALL">Niveau : Tous</option>
+                            <option value="Exécution Code">Exécution Code</option>
+                            <option value="Base de données / SQL">Base de données / SQL</option>
+                            <option value="Serveur Web / API">Serveur Web / API</option>
+                            <option value="Système / Stockage">Système / Stockage</option>
+                        </select>
+                    </div>
+
+                    <!-- Filtre par Sévérité -->
+                    <div class="lg:col-span-2">
+                        <select id="filter-severity" onchange="renderLogs()" class="w-full bg-slate-950/90 border border-white/[0.1] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 rounded-xl py-2.5 px-3 text-sm text-slate-200 focus:outline-none transition">
+                            <option value="ALL">Sévérité : Toutes</option>
+                            <option value="ERROR">ERROR (Critique)</option>
+                            <option value="WARN">WARN (Alerte)</option>
+                            <option value="INFO">INFO (Normal)</option>
+                        </select>
+                    </div>
+
+                    <!-- Filtre par Composant -->
+                    <div class="lg:col-span-1">
+                        <select id="filter-component" onchange="renderLogs()" class="w-full bg-slate-950/90 border border-white/[0.1] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 rounded-xl py-2.5 px-2.5 text-sm text-slate-200 focus:outline-none transition">
+                            <option value="ALL">Comp.</option>
+                            <option value="Auth">Auth</option>
+                            <option value="Database">Database</option>
+                            <option value="API Gateway">API Gateway</option>
+                            <option value="Paiement">Paiement</option>
+                            <option value="Stockage">Stockage</option>
+                            <option value="Frontend JS">Frontend JS</option>
+                        </select>
+                    </div>
+
+                    <!-- Filtre par Statut -->
+                    <div class="lg:col-span-1">
+                        <select id="filter-status" onchange="renderLogs()" class="w-full bg-slate-950/90 border border-white/[0.1] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/25 rounded-xl py-2.5 px-2.5 text-sm text-slate-200 focus:outline-none transition">
+                            <option value="ALL">Statut</option>
+                            <option value="Ouvert">Ouvert</option>
+                            <option value="Résolu">Résolu</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tableau interactif des logs -->
+            <div class="glass-panel border border-white/[0.08] rounded-2xl overflow-hidden shadow-2xl shadow-black/35">
+                <div class="px-5 py-3.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 bg-slate-950/40">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <h3 class="font-bold text-sm text-slate-100">Journal d'événements structurés (Structured Logs)</h3>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs text-slate-400 font-medium" id="showing-count">0 log affiché</span>
+                        <button onclick="resetFilters()" class="text-xs text-slate-400 hover:text-white font-semibold transition">
+                            Effacer filtres
+                        </button>
+                        <button onclick="resetDemoData()" class="text-xs text-indigo-400 hover:text-indigo-300 font-semibold underline underline-offset-2 transition">
+                            Réinitialiser démo
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-white/[0.07] bg-slate-950/75 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                                <th class="py-3.5 px-4">Date &amp; Heure</th>
+                                <th class="py-3.5 px-4">Sévérité</th>
+                                <th class="py-3.5 px-4">Niveau / Couche</th>
+                                <th class="py-3.5 px-4">Composant</th>
+                                <th class="py-3.5 px-4">Message utile au diagnostic</th>
+                                <th class="py-3.5 px-4">Request ID</th>
+                                <th class="py-3.5 px-4">Statut</th>
+                                <th class="py-3.5 px-4 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logs-table-body" class="divide-y divide-white/[0.05] text-sm">
+                            <!-- Lignes générées dynamiquement -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- =================================================================== -->
+        <!-- ONGLET 2 : SIMULATEUR D'APPLICATION & CAPTURE RÉELLE -->
+        <!-- =================================================================== -->
+        <section id="view-simulator" class="hidden space-y-6 animate-fade-up">
+            <div class="glass-panel border border-white/[0.08] rounded-2xl p-6 shadow-2xl shadow-black/35">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+                    <div class="max-w-2xl">
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+                            Collecteur multi-niveaux en temps réel actif
+                        </span>
+                        <h2 class="text-xl sm:text-2xl font-extrabold text-white mt-3 tracking-tight">Simulateur d'incidents &amp; Capture réelle d'erreurs</h2>
+                        <p class="text-sm text-slate-400 mt-1.5 leading-relaxed">
+                            Testez à la fois le scénario de l'incident d'hier et de <strong class="text-slate-200">véritables erreurs interceptées automatiquement</strong> (exception JavaScript non gérée, rejet de promesse, requête SQL invalide ou échec réseau API).
+                        </p>
+                    </div>
+                    <button onclick="switchTab('admin')" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-bold shadow-lg shadow-indigo-600/25 transition shrink-0 self-start md:self-center">
+                        Voir les logs capturés →
+                    </button>
+                </div>
+
+                <!-- Action phare : Rejouer l'incident d'hier -->
+                <div class="mt-6 p-5 rounded-2xl bg-gradient-to-r from-rose-500/[0.12] via-rose-950/30 to-slate-950/90 border border-rose-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg">
+                    <div>
+                        <h3 class="text-base font-bold text-rose-300 flex items-center gap-2">
+                            <span>🚨 Scénario du défi : « Rejouer l'incident d'hier (3 erreurs) »</span>
+                        </h3>
+                        <p class="text-xs text-slate-300 mt-1">
+                            Simule la cascade d'erreurs (Database + Auth + Paiement) sur plusieurs couches techniques avec horodatage en direct.
+                        </p>
+                    </div>
+                    <button onclick="replayYesterdayIncident()" class="w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 active:scale-95 text-white font-bold text-sm shadow-lg shadow-rose-600/30 transition shrink-0">
+                        Rejouer l'incident d'hier (3 erreurs)
+                    </button>
+                </div>
+
+                <!-- Capture RÉELLE Multi-Niveaux (JS Runtime + SQL + Fetch API) -->
+                <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- Bloc 1 : Erreur réelle d'exécution JS / API -->
+                    <div class="p-5 rounded-2xl bg-slate-950/85 border border-indigo-500/25 space-y-3 shadow-inner">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="px-2.5 py-0.5 text-[11px] font-mono font-bold rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-400/20">CAPTURE RÉELLE · RUNTIME &amp; API</span>
+                            <span class="text-xs text-slate-400 font-mono">window.onerror / unhandledrejection</span>
+                        </div>
+                        <h4 class="text-base font-bold text-white">Déclencher une vraie erreur JavaScript ou API</h4>
+                        <p class="text-xs text-slate-400 leading-relaxed">
+                            Ces boutons exécutent du vrai code défaillant. Le collecteur global <code class="text-indigo-300 bg-indigo-500/10 px-1.5 py-0.5 rounded">LogPulseCollector</code> intercepte l'exception sans bloquer l'interface et enregistre la stack trace réelle.
+                        </p>
+                        <div class="flex flex-wrap gap-2.5 pt-1">
+                            <button onclick="triggerRealJsException()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/20 transition">
+                                ⚡ Lever une vraie TypeError JS
+                            </button>
+                            <button onclick="triggerRealPromiseRejection()" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-md shadow-violet-600/20 transition">
+                                💥 Rejeter une Promise async
+                            </button>
+                            <button onclick="triggerRealApiError()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md shadow-rose-600/20 transition">
+                                🌐 Simuler échec HTTP API (502)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Bloc 2 : Console de requête SQL en erreur -->
+                    <div class="p-5 rounded-2xl bg-slate-950/85 border border-amber-500/25 space-y-3 shadow-inner">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="px-2.5 py-0.5 text-[11px] font-mono font-bold rounded-md bg-amber-500/15 text-amber-300 border border-amber-400/20">CAPTURE RÉELLE · REQUÊTE SQL</span>
+                            <span class="text-xs text-slate-400 font-mono">Analyseur SQL intégré</span>
+                        </div>
+                        <h4 class="text-base font-bold text-white">Exécuter une requête SQL (et capturer les erreurs)</h4>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <input type="text" id="sql-input" value="SELECT id, nom FROM utilisateurs_archives WHERE statut = 'actif' LIMIT 10;" class="flex-1 bg-slate-900 border border-white/[0.1] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl px-3 py-2 font-mono text-xs text-amber-200 focus:outline-none">
+                            <button onclick="executeTestSql()" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-md shadow-amber-600/20 transition shrink-0">
+                                Exécuter SQL
+                            </button>
+                        </div>
+                        <div class="flex flex-wrap gap-2 text-[11px]">
+                            <button onclick="setSqlPreset('SELECT * FORM commandes;')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-white/[0.08] font-mono transition">Erreur syntaxe (FORM)</button>
+                            <button onclick="setSqlPreset('SELECT id, nom FROM utilisateurs_archives WHERE statut = \'actif\';')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-white/[0.08] font-mono transition">Table inexistante</button>
+                            <button onclick="setSqlPreset('SELECT id, email FROM utilisateurs LIMIT 5;')" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-500/20 font-mono transition">Requête valide ✓</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grille des actions individuelles -->
+                <div class="mt-6">
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Déclencher un événement applicatif prédéfini</h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        
+                        <!-- Bouton 1 : Panne Base de données -->
+                        <button onclick="simulateEvent('DB_500')" class="text-left p-4 rounded-2xl bg-slate-950/75 hover:bg-slate-900 border border-white/[0.07] hover:border-rose-500/40 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-rose-500/10 group shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-rose-500/15 text-rose-400 border border-rose-500/20">ERROR · 500</span>
+                                <span class="text-xs font-mono text-slate-400">Database</span>
+                            </div>
+                            <div class="font-bold text-white mt-2.5 group-hover:text-rose-300 transition">Simuler panne Base de données (500)</div>
+                            <p class="text-xs text-slate-400 mt-1">Deadlock PostgreSQL sur la table inventaire lors d'une transaction.</p>
+                        </button>
+
+                        <!-- Bouton 2 : Échec Authentification -->
+                        <button onclick="simulateEvent('AUTH_401')" class="text-left p-4 rounded-2xl bg-slate-950/75 hover:bg-slate-900 border border-white/[0.07] hover:border-rose-500/40 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-rose-500/10 group shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-rose-500/15 text-rose-400 border border-rose-500/20">ERROR · 401</span>
+                                <span class="text-xs font-mono text-slate-400">Auth</span>
+                            </div>
+                            <div class="font-bold text-white mt-2.5 group-hover:text-rose-300 transition">Simuler échec Authentification (401)</div>
+                            <p class="text-xs text-slate-400 mt-1">Jeton SSO expiré suite à une dérive d'horloge NTP sur le serveur.</p>
+                        </button>
+
+                        <!-- Bouton 3 : Timeout API Paiement -->
+                        <button onclick="simulateEvent('PAY_504')" class="text-left p-4 rounded-2xl bg-slate-950/75 hover:bg-slate-900 border border-white/[0.07] hover:border-rose-500/40 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-rose-500/10 group shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-rose-500/15 text-rose-400 border border-rose-500/20">ERROR · 504</span>
+                                <span class="text-xs font-mono text-slate-400">Paiement</span>
+                            </div>
+                            <div class="font-bold text-white mt-2.5 group-hover:text-rose-300 transition">Simuler Timeout API Paiement (504)</div>
+                            <p class="text-xs text-slate-400 mt-1">Délai d'attente dépassé lors de la validation de transaction externe.</p>
+                        </button>
+
+                        <!-- Bouton 4 : Saturation disque -->
+                        <button onclick="simulateEvent('DISK_WARN')" class="text-left p-4 rounded-2xl bg-slate-950/75 hover:bg-slate-900 border border-white/[0.07] hover:border-amber-500/40 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-amber-500/10 group shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/20">WARN · 89%</span>
+                                <span class="text-xs font-mono text-slate-400">Stockage</span>
+                            </div>
+                            <div class="font-bold text-white mt-2.5 group-hover:text-amber-300 transition">Simuler saturation disque (WARN)</div>
+                            <p class="text-xs text-slate-400 mt-1">Partition /var/log saturée à 89% suite à un échec logrotate.</p>
+                        </button>
+
+                        <!-- Bouton 5 : Erreur API Gateway -->
+                        <button onclick="simulateEvent('GW_429')" class="text-left p-4 rounded-2xl bg-slate-950/75 hover:bg-slate-900 border border-white/[0.07] hover:border-amber-500/40 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-amber-500/10 group shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/20">WARN · 429</span>
+                                <span class="text-xs font-mono text-slate-400">API Gateway</span>
+                            </div>
+                            <div class="font-bold text-white mt-2.5 group-hover:text-amber-300 transition">Simuler pic de trafic Rate-Limit (429)</div>
+                            <p class="text-xs text-slate-400 mt-1">Limitation de débit déclenchée par une rafale de requêtes automatisées.</p>
+                        </button>
+
+                        <!-- Bouton 6 : Requête normale -->
+                        <button onclick="simulateEvent('INFO_200')" class="text-left p-4 rounded-2xl bg-slate-950/75 hover:bg-slate-900 border border-white/[0.07] hover:border-sky-500/40 transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-sky-500/10 group shadow-sm">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2 py-0.5 text-xs font-mono font-bold rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/20">INFO · 200</span>
+                                <span class="text-xs font-mono text-slate-400">API Gateway</span>
+                            </div>
+                            <div class="font-bold text-white mt-2.5 group-hover:text-sky-300 transition">Simuler requête normale (INFO)</div>
+                            <p class="text-xs text-slate-400 mt-1">Exécution nominale d'une requête utilisateur avec temps de réponse 34ms.</p>
+                        </button>
+
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- MODALE DE DIAGNOSTIC DÉTAILLÉ (Diagnostic Drawer / Modal) -->
+    <!-- =================================================================== -->
+    <div id="diagnostic-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-slate-900/95 border border-white/[0.12] rounded-2xl max-w-4xl w-full shadow-2xl overflow-hidden my-auto animate-modal-in">
+            
+            <!-- En-tête de la modale -->
+            <div class="px-6 py-4 bg-slate-950/70 border-b border-white/[0.08] flex items-center justify-between">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <span id="modal-severity-badge" class="px-2.5 py-1 text-xs font-mono font-bold rounded-lg">ERROR</span>
+                    <span id="modal-layer-badge" class="px-2.5 py-1 text-xs font-mono font-semibold rounded-lg bg-purple-500/15 text-purple-300 border border-purple-500/30">Base de données / SQL</span>
+                    <span id="modal-component-badge" class="px-2.5 py-1 text-xs font-mono font-semibold rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">Database</span>
+                    <h3 class="font-bold text-base sm:text-lg text-white">Diagnostic détaillé de l'incident</h3>
+                </div>
+                <button onclick="closeModal()" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition" aria-label="Fermer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Corps de la modale -->
+            <div class="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+                
+                <!-- Métadonnées & Contexte -->
+                <div>
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Contexte &amp; Métadonnées de la requête</h4>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-950/90 p-4 rounded-xl border border-white/[0.08] text-xs">
+                        <div>
+                            <span class="text-slate-500 block">Date et heure exactes</span>
+                            <span id="modal-timestamp" class="font-mono text-slate-200 font-semibold mt-0.5 block"></span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">Request ID</span>
+                            <span id="modal-reqid" class="font-mono text-amber-300 font-semibold mt-0.5 block"></span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">Endpoint / Source</span>
+                            <span id="modal-endpoint" class="font-mono text-indigo-300 font-semibold mt-0.5 block break-all"></span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">User ID</span>
+                            <span id="modal-userid" class="font-mono text-slate-200 font-semibold mt-0.5 block"></span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">Adresse IP client</span>
+                            <span id="modal-ip" class="font-mono text-slate-200 font-semibold mt-0.5 block"></span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">Navigateur / Agent</span>
+                            <span id="modal-browser" class="font-mono text-slate-200 font-semibold mt-0.5 block truncate"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Message d'erreur complet -->
+                <div>
+                    <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Message d'erreur intercepté</h4>
+                    <div id="modal-message" class="p-3.5 rounded-xl bg-slate-950/90 border border-rose-500/20 font-mono text-sm text-rose-300 break-words"></div>
+                </div>
+
+                <!-- Analyse de la cause racine + Action recommandée -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="p-4 rounded-xl bg-indigo-500/[0.08] border border-indigo-400/25">
+                        <h4 class="text-sm font-bold text-indigo-300 flex items-center gap-2">
+                            <span>🔍 Analyse de la cause racine</span>
+                        </h4>
+                        <p id="modal-root-cause" class="text-sm text-slate-200 mt-2 leading-relaxed"></p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-emerald-500/[0.08] border border-emerald-400/25">
+                        <h4 class="text-sm font-bold text-emerald-300 flex items-center gap-2">
+                            <span>🛠️ Action recommandée (SysAdmin)</span>
+                        </h4>
+                        <p id="modal-action" class="text-sm text-slate-200 mt-2 leading-relaxed whitespace-pre-line"></p>
+                    </div>
+                </div>
+
+                <!-- Stack Trace complète -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Stack Trace complète</h4>
+                        <span id="modal-file" class="text-xs font-mono text-slate-300 bg-white/[0.06] border border-white/[0.08] px-2.5 py-0.5 rounded-md"></span>
+                    </div>
+                    <pre id="modal-stack" class="p-4 rounded-xl bg-slate-950/90 border border-white/[0.08] font-mono text-xs text-slate-300 overflow-x-auto leading-relaxed"></pre>
+                </div>
+
+            </div>
+
+            <!-- Pied de la modale -->
+            <div class="px-6 py-4 bg-slate-950/70 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-3">
+                <button id="modal-resolve-btn" onclick="toggleResolveCurrentLog()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2">
+                    <!-- Dynamique -->
+                </button>
+                <button onclick="copyDevReport()" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-bold shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
+                    </svg>
+                    <span>Copier le rapport pour les devs</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- MODALE D'INTÉGRATION SDK (Pour intégrer au projet principal) -->
+    <!-- =================================================================== -->
+    <div id="sdk-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-slate-900/95 border border-white/[0.12] rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden my-auto animate-modal-in">
+            <div class="px-6 py-4 bg-slate-950/70 border-b border-white/[0.08] flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400/80"></span>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-lg text-white">Intégrer LogPulse dans votre projet Nuit de l'Info</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Collecteur léger multi-niveaux (Runtime JS + API Fetch + Requêtes SQL)</p>
+                    </div>
+                </div>
+                <button onclick="closeSdkModal()" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition" aria-label="Fermer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+            <div class="p-6 space-y-4">
+                <p class="text-sm text-slate-300 leading-relaxed">
+                    Ajoutez ce module dans le point d'entrée de votre application pour capturer automatiquement les erreurs d'exécution, les promesses rejetées, les erreurs API HTTP et les échecs SQL :
+                </p>
+                <pre id="sdk-code-block" class="p-4 rounded-xl bg-slate-950/90 border border-white/[0.08] font-mono text-xs text-indigo-200 overflow-x-auto leading-relaxed">// LogPulse SDK — Collecteur multi-niveaux
+const LogPulse = {
+  capture(layer, component, code, summary, stack = '') {
+    const entry = {
+      timestampISO: new Date().toISOString(),
+      layer, component, code, summary, stack
+    };
+    // Envoi vers l'endpoint /api/logs ou stockage local
+    console.warn('[LogPulse]', entry);
+  }
+};
+
+// 1. Niveau Exécution Code (JS Runtime &amp; Promises)
+window.addEventListener('error', (e) =&gt;
+  LogPulse.capture('Exécution Code', 'Frontend JS', 'RUNTIME', e.message, e.error?.stack));
+window.addEventListener('unhandledrejection', (e) =&gt;
+  LogPulse.capture('Exécution Code', 'Frontend JS', 'PROMISE', String(e.reason)));
+
+// 2. Niveau Serveur Web / API (Intercepteur Fetch)
+const _fetch = window.fetch;
+window.fetch = async (...args) =&gt; {
+  const res = await _fetch(...args);
+  if (!res.ok) LogPulse.capture('Serveur Web / API', 'API Gateway', res.status, `HTTP ${res.status} sur ${args[0]}`);
+  return res;
+};</pre>
+                <div class="flex justify-end gap-3 pt-2">
+                    <button onclick="copySdkCode()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-sm font-bold shadow-lg shadow-indigo-600/25 transition">
+                        Copier le code SDK
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900/95 backdrop-blur-md border border-white/[0.12] text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-sm font-semibold">
+            <span id="toast-icon">✅</span>
+            <span id="toast-message">Action effectuée</span>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- LOGIQUE JAVASCRIPT -->
+    <!-- =================================================================== -->
+    <script>
+        const STORAGE_KEY = 'nuit_info_fr_logs_v2';
+
+        // Générateur de dates ISO réalistes pour les derniers jours
+        function daysAgoISO(daysAgo, hour, minute, second, ms = 0) {
+            const d = new Date();
+            d.setDate(d.getDate() - daysAgo);
+            d.setHours(hour, minute, second, ms);
+            return d.toISOString();
+        }
+
+        // Formatage Date & Heure lisible + badge relatif (Aujourd'hui, Hier, Il y a Xj)
+        function formatLogDate(isoString) {
+            const date = new Date(isoString);
+            if (isNaN(date.getTime())) return { full: isoString, rel: '' };
+
+            const pad = (n, z = 2) => ('00' + n).slice(-z);
+            const datePart = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+            const timePart = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+
+            const today = new Date();
+            const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+            const startOfLog = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const diffDays = Math.round((startOfToday - startOfLog) / (1000 * 60 * 60 * 24));
+
+            let rel = '';
+            if (diffDays === 0) rel = "Aujourd'hui";
+            else if (diffDays === 1) rel = 'Hier';
+            else rel = `Il y a ${diffDays}j`;
+
+            return {
+                full: `${datePart} · ${timePart}`,
+                rel,
+                diffDays
+            };
+        }
+
+        // Jeu de données initial : multi-niveaux sur les derniers jours (dont les 3 erreurs d'hier)
+        function getInitialDemoLogs() {
+            return [
+                {
+                    id: 'LOG-303',
+                    timestampISO: daysAgoISO(1, 17, 42, 19, 412),
+                    severity: 'ERROR',
+                    layer: 'Serveur Web / API',
+                    component: 'Paiement',
+                    code: '504',
+                    requestId: 'REQ-8942-C',
+                    status: 'Ouvert',
+                    summary: 'GatewayTimeoutError : Délai dépassé (10000ms) lors de la confirmation de paiement',
+                    fileLocation: 'src/services/paymentGateway.js:118',
+                    metadata: {
+                        userId: 'usr_49201',
+                        ip: '192.168.14.87',
+                        endpoint: 'POST /api/v2/paiement/valider',
+                        browser: 'Firefox 132.0 (Linux x86_64)'
+                    },
+                    rootCause: 'Le microservice de paiement est resté bloqué en attente d’une validation de session auprès du service Auth et de la base de données, déclenchant un timeout HTTP 504 côté passerelle.',
+                    recommendedAction: '1. Résoudre en priorité la saturation de la base de données (REQ-8942-A).\n2. Vérifier la file d’attente des transactions en cours avant de relancer le worker de paiement.',
+                    stackTrace: `GatewayTimeoutError: Upstream payment provider failed to respond within 10000ms
+    at PaymentGateway.confirmTransaction (/app/src/services/paymentGateway.js:118:23)
+    at async CheckoutController.submitOrder (/app/src/controllers/checkoutController.js:84:19)
+    at async Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)`
+                },
+                {
+                    id: 'LOG-302',
+                    timestampISO: daysAgoISO(1, 17, 42, 14, 89),
+                    severity: 'ERROR',
+                    layer: 'Serveur Web / API',
+                    component: 'Auth',
+                    code: '401',
+                    requestId: 'REQ-8942-B',
+                    status: 'Ouvert',
+                    summary: 'JWTVerificationError : Signature du jeton invalide (clé de chiffrement désynchronisée)',
+                    fileLocation: 'src/middlewares/authGuard.js:64',
+                    metadata: {
+                        userId: 'usr_49201',
+                        ip: '192.168.14.87',
+                        endpoint: 'GET /api/v2/auth/session',
+                        browser: 'Firefox 132.0 (Linux x86_64)'
+                    },
+                    rootCause: 'Une rotation automatique de la variable JWT_SECRET a été appliquée sur le nœud secondaire sans redémarrage du conteneur Auth principal, invalidant les sessions actives.',
+                    recommendedAction: '1. Synchroniser le fichier .env / Secrets sur tous les nœuds Auth.\n2. Exécuter : docker compose restart auth-service.',
+                    stackTrace: `JsonWebTokenError: invalid signature
+    at /app/node_modules/jsonwebtoken/verify.js:133:19
+    at verifyAccessToken (/app/src/middlewares/authGuard.js:64:15)
+    at AuthController.refreshSession (/app/src/controllers/authController.js:41:22)`
+                },
+                {
+                    id: 'LOG-301',
+                    timestampISO: daysAgoISO(1, 17, 41, 58, 904),
+                    severity: 'ERROR',
+                    layer: 'Base de données / SQL',
+                    component: 'Database',
+                    code: '500',
+                    requestId: 'REQ-8942-A',
+                    status: 'Ouvert',
+                    summary: 'PoolExhaustedException : Aucune connexion disponible dans le pool PostgreSQL (50/50) sur requête SQL',
+                    fileLocation: 'src/config/dbPool.js:92',
+                    metadata: {
+                        userId: 'usr_49201',
+                        ip: '192.168.14.87',
+                        endpoint: 'POST /api/v2/commandes/creer',
+                        browser: 'Firefox 132.0 (Linux x86_64)'
+                    },
+                    rootCause: 'Une requête SQL sans index sur la table "commandes" (colonne client_id) a verrouillé les 50 connexions du pool PostgreSQL pendant plus de 5 secondes, provoquant une panne en cascade.',
+                    recommendedAction: '1. Libérer les requêtes bloquées via pg_terminate_backend().\n2. Transmettre ce rapport aux développeurs pour ajouter un INDEX sur commandes(client_id).',
+                    stackTrace: `TimeoutError: ResourceRequest timed out after 5000ms (Pool 50/50 active)
+    SQL: SELECT * FROM commandes WHERE client_id = $1 ORDER BY created_at DESC;
+    at ResourceRequest._fireTimeout (/app/node_modules/generic-pool/lib/ResourceRequest.js:62:17)
+    at Pool.acquire (/app/node_modules/generic-pool/lib/Pool.js:412:12)
+    at executeTransaction (/app/src/config/dbPool.js:92:31)`
+                },
+                {
+                    id: 'LOG-300',
+                    timestampISO: daysAgoISO(1, 16, 30, 12, 115),
+                    severity: 'WARN',
+                    layer: 'Système / Stockage',
+                    component: 'Stockage',
+                    code: '85%',
+                    requestId: 'REQ-8801-S',
+                    status: 'Résolu',
+                    summary: 'DiskUsageWarning : Occupation du volume /var/data/uploads à 85% (seuil : 80%)',
+                    fileLocation: 'src/jobs/storageMonitor.js:45',
+                    metadata: {
+                        userId: 'system_cron',
+                        ip: '127.0.0.1',
+                        endpoint: 'INTERNAL /jobs/disk-check',
+                        browser: 'Node.js Cron Worker'
+                    },
+                    rootCause: 'Accumulation de fichiers temporaires non purgés après le traitement des pièces jointes.',
+                    recommendedAction: 'Purge automatique exécutée avec succès à 16h35 (espace libéré : 14 Go).',
+                    stackTrace: `Warning: Volume /var/data/uploads reached 85% capacity
+    at StorageMonitor.checkUsage (/app/src/jobs/storageMonitor.js:45:13)`
+                },
+                {
+                    id: 'LOG-298',
+                    timestampISO: daysAgoISO(2, 14, 18, 44, 210),
+                    severity: 'ERROR',
+                    layer: 'Exécution Code',
+                    component: 'Frontend JS',
+                    code: 'TypeError',
+                    requestId: 'REQ-8610-J',
+                    status: 'Résolu',
+                    summary: "TypeError: Cannot read properties of undefined (reading 'montantTotal') dans le panier",
+                    fileLocation: 'src/components/CartSummary.jsx:47',
+                    metadata: {
+                        userId: 'usr_12840',
+                        ip: '88.164.22.19',
+                        endpoint: 'CLIENT /panier',
+                        browser: 'Chrome 131.0 (macOS)'
+                    },
+                    rootCause: 'Un article supprimé du catalogue est resté dans le panier local sans vérification de nullité avant le calcul du total.',
+                    recommendedAction: 'Correctif déployé dans le commit a4f91c2 (ajout de l’opérateur optionnel item?.montantTotal).',
+                    stackTrace: `TypeError: Cannot read properties of undefined (reading 'montantTotal')
+    at CartSummary (src/components/CartSummary.jsx:47:29)
+    at renderWithHooks (react-dom.production.min.js:16305:18)`
+                },
+                {
+                    id: 'LOG-296',
+                    timestampISO: daysAgoISO(4, 11, 5, 31, 600),
+                    severity: 'ERROR',
+                    layer: 'Base de données / SQL',
+                    component: 'Database',
+                    code: 'SQL-42P01',
+                    requestId: 'REQ-8219-Q',
+                    status: 'Résolu',
+                    summary: 'SQLSyntaxError : relation "sessions_legacy" does not exist lors de la purge nocturne',
+                    fileLocation: 'src/jobs/cleanupSessions.js:22',
+                    metadata: {
+                        userId: 'system_cron',
+                        ip: '127.0.0.1',
+                        endpoint: 'CRON /jobs/cleanup-sessions',
+                        browser: 'PostgreSQL 16 Driver'
+                    },
+                    rootCause: 'La table "sessions_legacy" a été renommée lors de la migration v2.4 mais le script cron utilisait encore l’ancien nom.',
+                    recommendedAction: 'Script mis à jour pour pointer vers la table "sessions_actives".',
+                    stackTrace: `error: relation "sessions_legacy" does not exist (SQLSTATE 42P01)
+    Query: DELETE FROM sessions_legacy WHERE expires_at < NOW();
+    at Parser.parseErrorMessage (/app/node_modules/pg-protocol/dist/parser.js:287:98)`
+                },
+                {
+                    id: 'LOG-299',
+                    timestampISO: daysAgoISO(1, 15, 40, 0, 2),
+                    severity: 'INFO',
+                    layer: 'Serveur Web / API',
+                    component: 'API Gateway',
+                    code: '200',
+                    requestId: 'REQ-8750-I',
+                    status: 'Résolu',
+                    summary: 'HealthCheck OK : Tous les microservices répondent normalement (latence moyenne : 38ms)',
+                    fileLocation: 'src/gateway/healthCheck.js:18',
+                    metadata: {
+                        userId: 'monitoring_probe',
+                        ip: '10.0.0.12',
+                        endpoint: 'GET /health',
+                        browser: 'Prometheus-Probe/2.48'
+                    },
+                    rootCause: 'Vérification périodique de disponibilité réussie avant le départ de l’équipe.',
+                    recommendedAction: 'Aucune action requise.',
+                    stackTrace: `INFO [Gateway]: Status 200 OK - All upstreams healthy.`
+                }
+            ];
+        }
+
+        let logs = [];
+        let currentLogId = null;
+
+        // Initialisation
+        function initApp() {
+            try {
+                const stored = localStorage.getItem(STORAGE_KEY);
+                if (stored) {
+                    logs = JSON.parse(stored);
+                } else {
+                    logs = getInitialDemoLogs();
+                    saveLogs();
+                }
+            } catch (e) {
+                logs = getInitialDemoLogs();
+            }
+            installRealErrorCollectors();
+            updateKPIs();
+            renderLayerCards();
+            renderLogs();
+        }
+
+        function saveLogs() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+            } catch (e) {
+                // Ignore si stockage bloqué
+            }
+            updateKPIs();
+            renderLayerCards();
+        }
+
+        function resetDemoData() {
+            logs = getInitialDemoLogs();
+            saveLogs();
+            renderLogs();
+            showToast('🔄', 'Données de démonstration multi-niveaux réinitialisées');
+        }
+
+        function clearAllLogs() {
+            logs = [];
+            saveLogs();
+            renderLogs();
+            showToast('🗑️', 'Tous les logs ont été effacés');
+        }
+
+        function resetFilters() {
+            document.getElementById('filter-search').value = '';
+            document.getElementById('filter-period').value = 'ALL';
+            document.getElementById('filter-layer').value = 'ALL';
+            document.getElementById('filter-severity').value = 'ALL';
+            document.getElementById('filter-component').value = 'ALL';
+            document.getElementById('filter-status').value = 'ALL';
+            renderLogs();
+            renderLayerCards();
+        }
+
+        // Collecteur réel d'erreurs JS, Promises & API
+        function installRealErrorCollectors() {
+            window.addEventListener('error', function(event) {
+                if (!event || !event.message) return;
+                const newLog = {
+                    id: 'LOG-' + Date.now(),
+                    timestampISO: new Date().toISOString(),
+                    severity: 'ERROR',
+                    layer: 'Exécution Code',
+                    component: 'Frontend JS',
+                    code: event.error ? event.error.name : 'RuntimeError',
+                    requestId: generateRequestId('JS'),
+                    status: 'Ouvert',
+                    summary: event.message,
+                    fileLocation: `${event.filename ? event.filename.split('/').pop() : 'app.html'}:${event.lineno || 0}:${event.colno || 0}`,
+                    metadata: {
+                        userId: 'session_courante',
+                        ip: 'Client Navigateur',
+                        endpoint: 'RUNTIME /window.onerror',
+                        browser: navigator.userAgent.slice(0, 60)
+                    },
+                    rootCause: 'Exception JavaScript non interceptée survenue lors de l’exécution du code côté client.',
+                    recommendedAction: '1. Inspecter la ligne indiquée dans la stack trace.\n2. Ajouter un bloc try/catch ou une validation de données.',
+                    stackTrace: event.error && event.error.stack ? event.error.stack : `${event.message} at line ${event.lineno}`
+                };
+                logs.unshift(newLog);
+                saveLogs();
+                renderLogs();
+                showToast('⚡', `Erreur JS capturée en direct : ${newLog.code}`);
+            });
+
+            window.addEventListener('unhandledrejection', function(event) {
+                const reason = event.reason;
+                const msg = reason instanceof Error ? reason.message : String(reason);
+                const stack = reason instanceof Error && reason.stack ? reason.stack : `UnhandledPromiseRejection: ${msg}`;
+                const newLog = {
+                    id: 'LOG-' + Date.now(),
+                    timestampISO: new Date().toISOString(),
+                    severity: 'ERROR',
+                    layer: 'Exécution Code',
+                    component: 'Frontend JS',
+                    code: 'PromiseReject',
+                    requestId: generateRequestId('ASYNC'),
+                    status: 'Ouvert',
+                    summary: `Promesse rejetée non gérée : ${msg}`,
+                    fileLocation: 'app.html (Async Task)',
+                    metadata: {
+                        userId: 'session_courante',
+                        ip: 'Client Navigateur',
+                        endpoint: 'ASYNC /unhandledrejection',
+                        browser: navigator.userAgent.slice(0, 60)
+                    },
+                    rootCause: 'Une opération asynchrone (Promise / async-await) a échoué sans bloc .catch() ou try/catch.',
+                    recommendedAction: 'Encapsuler l’appel asynchrone dans un try/catch et afficher un état de repli.',
+                    stackTrace: stack
+                };
+                logs.unshift(newLog);
+                saveLogs();
+                renderLogs();
+                showToast('💥', 'Rejet de Promise capturé en direct !');
+            });
+        }
+
+        // Déclencheurs de vraies erreurs dans le simulateur
+        function triggerRealJsException() {
+            setTimeout(() => {
+                const payload = undefined;
+                return payload.utilisateur.nom;
+            }, 20);
+        }
+
+        function triggerRealPromiseRejection() {
+            Promise.reject(new Error('Échec de synchronisation asynchrone du cache utilisateur (timeout 3000ms)'));
+        }
+
+        function triggerRealApiError() {
+            const newLog = {
+                id: 'LOG-' + Date.now(),
+                timestampISO: new Date().toISOString(),
+                severity: 'ERROR',
+                layer: 'Serveur Web / API',
+                component: 'API Gateway',
+                code: '502',
+                requestId: generateRequestId('API'),
+                status: 'Ouvert',
+                summary: 'BadGatewayError (HTTP 502) : Le serveur amont /api/v2/rapports a renvoyé une réponse invalide',
+                fileLocation: 'src/gateway/proxyHandler.js:88',
+                metadata: {
+                    userId: 'session_courante',
+                    ip: '192.168.1.24',
+                    endpoint: 'GET /api/v2/rapports/export',
+                    browser: navigator.userAgent.slice(0, 60)
+                },
+                rootCause: 'Le service backend cible a redémarré brutalement (OOMKilled) pendant le traitement de la requête API.',
+                recommendedAction: '1. Vérifier les logs du conteneur backend (docker logs api-reports).\n2. Augmenter la limite mémoire si nécessaire.',
+                stackTrace: `FetchError: HTTP 502 Bad Gateway on GET /api/v2/rapports/export
+    at FetchInterceptor (src/sdk/logpulse.js:24:11)
+    at async exportReport (src/services/reportClient.js:52:18)`
+            };
+            logs.unshift(newLog);
+            saveLogs();
+            renderLogs();
+            showToast('🌐', 'Erreur API HTTP 502 enregistrée dans les logs !');
+        }
+
+        function setSqlPreset(query) {
+            document.getElementById('sql-input').value = query;
+        }
+
+        function executeTestSql() {
+            const sql = document.getElementById('sql-input').value.trim();
+            if (!sql) {
+                showToast('⚠️', 'Veuillez saisir une requête SQL');
+                return;
+            }
+
+            const upper = sql.toUpperCase();
+            let errorDetail = null;
+
+            if (upper.includes('FORM ') || (!upper.startsWith('SELECT') && !upper.startsWith('INSERT') && !upper.startsWith('UPDATE') && !upper.startsWith('DELETE'))) {
+                errorDetail = {
+                    code: 'SQL-42601',
+                    summary: `SQLSyntaxError (42601) : Erreur de syntaxe près de "${upper.includes('FORM ') ? 'FORM' : sql.split(' ')[0]}"`,
+                    rootCause: 'Mot-clé SQL invalide ou mal orthographié dans la requête transmise au moteur PostgreSQL.',
+                    action: 'Corriger la syntaxe SQL (ex: FROM au lieu de FORM) dans le repository concerné.'
+                };
+            } else if (upper.includes('UTILISATEURS_ARCHIVES') || upper.includes('INEXISTANT')) {
+                errorDetail = {
+                    code: 'SQL-42P01',
+                    summary: `UndefinedTableError (42P01) : La table "utilisateurs_archives" n'existe pas`,
+                    rootCause: 'La requête référence une table absente du schéma public (migration non appliquée ou faute de frappe).',
+                    action: '1. Vérifier l’état des migrations (npm run db:migrate).\n2. Utiliser la table "utilisateurs".'
+                };
+            }
+
+            if (errorDetail) {
+                const newLog = {
+                    id: 'LOG-' + Date.now(),
+                    timestampISO: new Date().toISOString(),
+                    severity: 'ERROR',
+                    layer: 'Base de données / SQL',
+                    component: 'Database',
+                    code: errorDetail.code,
+                    requestId: generateRequestId('SQL'),
+                    status: 'Ouvert',
+                    summary: errorDetail.summary,
+                    fileLocation: 'src/repositories/queryExecutor.js:41',
+                    metadata: {
+                        userId: 'session_courante',
+                        ip: '127.0.0.1',
+                        endpoint: 'SQL Query Runner',
+                        browser: 'PostgreSQL 16 Driver'
+                    },
+                    rootCause: errorDetail.rootCause,
+                    recommendedAction: errorDetail.action,
+                    stackTrace: `DatabaseError: ${errorDetail.summary}\n    Query: ${sql}\n    at QueryExecutor.run (/app/src/repositories/queryExecutor.js:41:15)`
+                };
+                logs.unshift(newLog);
+                saveLogs();
+                renderLogs();
+                showToast('🚨', `Erreur SQL capturée (${errorDetail.code}) !`);
+            } else {
+                const okLog = {
+                    id: 'LOG-' + Date.now(),
+                    timestampISO: new Date().toISOString(),
+                    severity: 'INFO',
+                    layer: 'Base de données / SQL',
+                    component: 'Database',
+                    code: 'SQL-OK',
+                    requestId: generateRequestId('SQL'),
+                    status: 'Résolu',
+                    summary: `Requête SQL exécutée avec succès en 12ms : ${sql}`,
+                    fileLocation: 'src/repositories/queryExecutor.js:41',
+                    metadata: {
+                        userId: 'session_courante',
+                        ip: '127.0.0.1',
+                        endpoint: 'SQL Query Runner',
+                        browser: 'PostgreSQL 16 Driver'
+                    },
+                    rootCause: 'Exécution SQL valide.',
+                    recommendedAction: 'Aucune action requise.',
+                    stackTrace: `INFO [SQL]: ${sql} (12ms, 5 rows)`
+                };
+                logs.unshift(okLog);
+                saveLogs();
+                renderLogs();
+                showToast('✅', 'Requête SQL exécutée avec succès (INFO)');
+            }
+        }
+
+        // Changement d'onglet
+        function switchTab(tab) {
+            const viewAdmin = document.getElementById('view-admin');
+            const viewSim = document.getElementById('view-simulator');
+            const btnAdmin = document.getElementById('tab-admin');
+            const btnSim = document.getElementById('tab-simulator');
+
+            if (tab === 'admin') {
+                viewAdmin.classList.remove('hidden');
+                viewSim.classList.add('hidden');
+                btnAdmin.className = 'flex-1 lg:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-600/25';
+                btnSim.className = 'flex-1 lg:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:text-white';
+                renderLogs();
+            } else {
+                viewSim.classList.remove('hidden');
+                viewAdmin.classList.add('hidden');
+                btnSim.className = 'flex-1 lg:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-600/25';
+                btnAdmin.className = 'flex-1 lg:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:text-white';
+            }
+        }
+
+        // Cartes de répartition par niveau d'architecture
+        function renderLayerCards() {
+            const activeLayer = document.getElementById('filter-layer') ? document.getElementById('filter-layer').value : 'ALL';
+            const layers = [
+                { name: 'Exécution Code', icon: '⚡', desc: 'Runtime JS & Exceptions' },
+                { name: 'Base de données / SQL', icon: '🗄️', desc: 'Connexions & Requêtes SQL' },
+                { name: 'Serveur Web / API', icon: '🌐', desc: 'HTTP 4xx/5xx & Timeouts' },
+                { name: 'Système / Stockage', icon: '💾', desc: 'Disque, Cron & Santé' }
+            ];
+
+            const container = document.getElementById('layer-cards');
+            container.innerHTML = layers.map(l => {
+                const countTotal = logs.filter(x => x.layer === l.name).length;
+                const countOpenErr = logs.filter(x => x.layer === l.name && x.severity === 'ERROR' && x.status === 'Ouvert').length;
+                const isSelected = activeLayer === l.name;
+
+                return `
+                    <button onclick="toggleLayerFilter('${l.name}')" class="text-left p-3.5 rounded-xl border transition-all duration-150 hover:-translate-y-0.5 ${isSelected ? 'bg-indigo-500/15 border-indigo-400/60 ring-1 ring-indigo-400/50 shadow-md shadow-indigo-500/15' : 'bg-slate-950/65 border-white/[0.07] hover:border-white/[0.18] hover:bg-slate-900/75'}">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold text-slate-100 flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-lg bg-white/[0.05] border border-white/[0.06] flex items-center justify-center text-sm">${l.icon}</span>
+                                <span>${l.name}</span>
+                            </span>
+                            <span class="font-mono text-xs font-bold px-2 py-0.5 rounded-md ${countOpenErr > 0 ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25' : 'bg-white/[0.04] text-slate-400'}">
+                                ${countOpenErr > 0 ? countOpenErr + ' err.' : countTotal + ' log(s)'}
+                            </span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 mt-1.5 pl-8">${l.desc}</div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function toggleLayerFilter(layerName) {
+            const sel = document.getElementById('filter-layer');
+            sel.value = sel.value === layerName ? 'ALL' : layerName;
+            renderLayerCards();
+            renderLogs();
+        }
+
+        // Mise à jour des compteurs KPI et de l'état du café
+        function updateKPIs() {
+            const total = logs.length;
+            const activeErrors = logs.filter(l => l.severity === 'ERROR' && l.status === 'Ouvert').length;
+            const warnings = logs.filter(l => l.severity === 'WARN').length;
+
+            document.getElementById('kpi-total').textContent = total;
+            document.getElementById('kpi-errors').textContent = activeErrors;
+            document.getElementById('kpi-warnings').textContent = warnings;
+            document.getElementById('badge-errors-count').textContent = activeErrors;
+
+            const coffeeTitle = document.getElementById('coffee-status-title');
+            if (activeErrors === 0) {
+                coffeeTitle.textContent = 'Température du café : 85°C — Tous les incidents sont résolus ! ☕✨';
+            } else {
+                coffeeTitle.textContent = `Température du café : 82°C — ${activeErrors} erreur(s) prête(s) pour le diagnostic`;
+            }
+        }
+
+        // Affichage et filtrage du tableau des logs
+        function renderLogs() {
+            const search = document.getElementById('filter-search').value.toLowerCase().trim();
+            const period = document.getElementById('filter-period').value;
+            const layer = document.getElementById('filter-layer').value;
+            const severity = document.getElementById('filter-severity').value;
+            const component = document.getElementById('filter-component').value;
+            const status = document.getElementById('filter-status').value;
+
+            const sorted = [...logs].sort((a, b) => new Date(b.timestampISO) - new Date(a.timestampISO));
+
+            const filtered = sorted.filter(log => {
+                const { diffDays } = formatLogDate(log.timestampISO);
+                const matchPeriod =
+                    period === 'ALL' ||
+                    (period === 'TODAY' && diffDays === 0) ||
+                    (period === 'YESTERDAY' && diffDays === 1) ||
+                    (period === '3DAYS' && diffDays >= 0 && diffDays <= 3) ||
+                    (period === '7DAYS' && diffDays >= 0 && diffDays <= 7);
+
+                const matchSearch = !search ||
+                    log.summary.toLowerCase().includes(search) ||
+                    log.component.toLowerCase().includes(search) ||
+                    (log.layer && log.layer.toLowerCase().includes(search)) ||
+                    log.requestId.toLowerCase().includes(search) ||
+                    log.stackTrace.toLowerCase().includes(search) ||
+                    log.fileLocation.toLowerCase().includes(search) ||
+                    log.code.toLowerCase().includes(search);
+
+                const matchLayer = layer === 'ALL' || log.layer === layer;
+                const matchSeverity = severity === 'ALL' || log.severity === severity;
+                const matchComponent = component === 'ALL' || log.component === component;
+                const matchStatus = status === 'ALL' || log.status === status;
+
+                return matchPeriod && matchSearch && matchLayer && matchSeverity && matchComponent && matchStatus;
+            });
+
+            document.getElementById('showing-count').textContent = `${filtered.length} log(s) affiché(s) sur ${logs.length}`;
+            const tbody = document.getElementById('logs-table-body');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="py-12 text-center text-slate-400">
+                            <div class="text-2xl mb-2">🔎</div>
+                            <div class="font-bold text-slate-200">Aucun événement ne correspond aux filtres sélectionnés</div>
+                            <p class="text-xs text-slate-500 mt-1">Modifiez votre recherche ou cliquez sur « Réinitialiser démo ».</p>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(log => {
+                const sevBadge = {
+                    'ERROR': 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+                    'WARN': 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+                    'INFO': 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                }[log.severity];
+
+                const statusHtml = log.status === 'Résolu'
+                    ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Résolu</span>`
+                    : `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/25"><span class="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse"></span>Ouvert</span>`;
+
+                const dt = formatLogDate(log.timestampISO);
+
+                return `
+                    <tr onclick="openDiagnosticModal('${log.id}')" class="hover:bg-indigo-500/[0.07] border-l-2 border-l-transparent hover:border-l-indigo-400 transition cursor-pointer group">
+                        <td class="py-3.5 px-4 font-mono text-xs whitespace-nowrap">
+                            <div class="text-slate-200 font-medium tabular-nums">${dt.full}</div>
+                            <div class="text-[11px] text-slate-500">${dt.rel}</div>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-0.5 text-xs font-mono font-bold rounded-md border ${sevBadge}">${log.severity} · ${log.code}</span>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-0.5 text-xs font-mono font-semibold rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/25">${log.layer || 'Serveur Web / API'}</span>
+                        </td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-0.5 text-xs font-mono font-semibold rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">${log.component}</span>
+                        </td>
+                        <td class="py-3.5 px-4 font-mono text-xs text-slate-200 max-w-sm truncate group-hover:text-white" title="${log.summary}">
+                            ${log.summary}
+                        </td>
+                        <td class="py-3.5 px-4 font-mono text-xs text-amber-300/90 whitespace-nowrap">${log.requestId}</td>
+                        <td class="py-3.5 px-4 whitespace-nowrap">${statusHtml}</td>
+                        <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                            <button class="px-3 py-1.5 rounded-lg bg-white/[0.05] group-hover:bg-indigo-600 text-slate-200 group-hover:text-white border border-white/[0.08] group-hover:border-indigo-500 text-xs font-bold transition shadow-sm">
+                                Diagnostiquer
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function generateRequestId(suffix = 'LIVE') {
+            return `REQ-${Math.floor(1000 + Math.random() * 9000)}-${suffix}`;
+        }
+
+        // Rejouer l'incident d'hier (3 erreurs)
+        function replayYesterdayIncident() {
+            const nowISO = new Date().toISOString();
+            const baseNum = Math.floor(1000 + Math.random() * 8999);
+
+            const batch = [
+                {
+                    id: 'LOG-' + (Date.now() + 2),
+                    timestampISO: nowISO,
+                    severity: 'ERROR',
+                    layer: 'Serveur Web / API',
+                    component: 'Paiement',
+                    code: '504',
+                    requestId: `REQ-${baseNum}-C`,
+                    status: 'Ouvert',
+                    summary: 'GatewayTimeoutError : Délai dépassé (10000ms) lors de la confirmation de paiement',
+                    fileLocation: 'src/services/paymentGateway.js:118',
+                    metadata: {
+                        userId: 'usr_78114',
+                        ip: '172.16.42.19',
+                        endpoint: 'POST /api/v2/paiement/valider',
+                        browser: 'Chrome 131.0 (Windows 11)'
+                    },
+                    rootCause: 'Le service de paiement est resté bloqué en attente de réponse de la base de données, déclenchant un timeout HTTP 504.',
+                    recommendedAction: '1. Vérifier la disponibilité du pool PostgreSQL.\n2. Relancer les transactions en attente.',
+                    stackTrace: `GatewayTimeoutError: Upstream payment provider failed to respond within 10000ms\n    at PaymentGateway.confirmTransaction (/app/src/services/paymentGateway.js:118:23)`
+                },
+                {
+                    id: 'LOG-' + (Date.now() + 1),
+                    timestampISO: nowISO,
+                    severity: 'ERROR',
+                    layer: 'Serveur Web / API',
+                    component: 'Auth',
+                    code: '401',
+                    requestId: `REQ-${baseNum}-B`,
+                    status: 'Ouvert',
+                    summary: 'JWTVerificationError : Signature du jeton invalide (clé de chiffrement désynchronisée)',
+                    fileLocation: 'src/middlewares/authGuard.js:64',
+                    metadata: {
+                        userId: 'usr_78114',
+                        ip: '172.16.42.19',
+                        endpoint: 'GET /api/v2/auth/session',
+                        browser: 'Chrome 131.0 (Windows 11)'
+                    },
+                    rootCause: 'Désynchronisation de la variable JWT_SECRET entre les instances du service d’authentification.',
+                    recommendedAction: 'Synchroniser la configuration JWT_SECRET et redémarrer auth-service.',
+                    stackTrace: `JsonWebTokenError: invalid signature\n    at verifyAccessToken (/app/src/middlewares/authGuard.js:64:15)`
+                },
+                {
+                    id: 'LOG-' + Date.now(),
+                    timestampISO: nowISO,
+                    severity: 'ERROR',
+                    layer: 'Base de données / SQL',
+                    component: 'Database',
+                    code: '500',
+                    requestId: `REQ-${baseNum}-A`,
+                    status: 'Ouvert',
+                    summary: 'PoolExhaustedException : Aucune connexion disponible dans le pool PostgreSQL (50/50)',
+                    fileLocation: 'src/config/dbPool.js:92',
+                    metadata: {
+                        userId: 'usr_78114',
+                        ip: '172.16.42.19',
+                        endpoint: 'POST /api/v2/commandes/creer',
+                        browser: 'Chrome 131.0 (Windows 11)'
+                    },
+                    rootCause: 'Requête SQL lente sans index ayant saturé les 50 connexions actives du pool PostgreSQL.',
+                    recommendedAction: 'Terminer les requêtes bloquées et demander aux développeurs un index sur commandes(client_id).',
+                    stackTrace: `TimeoutError: ResourceRequest timed out after 5000ms\n    at executeTransaction (/app/src/config/dbPool.js:92:31)`
+                }
+            ];
+
+            logs = [...batch, ...logs];
+            saveLogs();
+            showToast('🚨', '3 erreurs critiques multi-niveaux capturées !');
+        }
+
+        // Simulation d'un événement unitaire
+        function simulateEvent(type) {
+            const scenarios = {
+                'DB_500': {
+                    severity: 'ERROR',
+                    layer: 'Base de données / SQL',
+                    component: 'Database',
+                    code: '500',
+                    summary: 'DeadlockDetectedError : Interblocage détecté sur la table "inventaire" lors de la mise à jour',
+                    fileLocation: 'src/repositories/inventoryRepo.js:73',
+                    metadata: {
+                        userId: 'usr_33019',
+                        ip: '192.168.1.104',
+                        endpoint: 'PATCH /api/v2/stock/reserver',
+                        browser: 'Safari 18.1 (macOS)'
+                    },
+                    rootCause: 'Deux transactions concurrentes ont verrouillé les mêmes lignes de la table "inventaire" dans un ordre opposé, provoquant l’annulation forcée par PostgreSQL.',
+                    recommendedAction: '1. Aucune intervention manuelle sur la base requise (rollback automatique effectué).\n2. Transmettre aux devs pour ordonner les verrous SQL.',
+                    stackTrace: `DatabaseError: deadlock detected (SQLSTATE 40P01)\n    at InventoryRepo.reserveStock (/app/src/repositories/inventoryRepo.js:73:19)\n    at OrderService.placeOrder (/app/src/services/orderService.js:112:14)`
+                },
+                'AUTH_401': {
+                    severity: 'ERROR',
+                    layer: 'Serveur Web / API',
+                    component: 'Auth',
+                    code: '401',
+                    summary: 'OAuthCallbackError : Échec de validation du jeton fournisseur SSO (code expiré)',
+                    fileLocation: 'src/controllers/oauthController.js:51',
+                    metadata: {
+                        userId: 'anonyme',
+                        ip: '82.64.119.45',
+                        endpoint: 'POST /api/v2/auth/sso/callback',
+                        browser: 'Edge 131.0 (Windows 10)'
+                    },
+                    rootCause: 'Dérive d’horloge système (NTP Drift de +45s) sur le serveur applicatif rendant les jetons SSO immédiatement expirés.',
+                    recommendedAction: 'Synchroniser l’horloge système du serveur avec le service NTP : systemctl restart chronyd.',
+                    stackTrace: `OAuthTokenError: id_token is expired (exp: 1733075400 < now: 1733075445)\n    at OAuthController.handleCallback (/app/src/controllers/oauthController.js:51:12)`
+                },
+                'PAY_504': {
+                    severity: 'ERROR',
+                    layer: 'Serveur Web / API',
+                    component: 'Paiement',
+                    code: '504',
+                    summary: 'UpstreamTimeoutError : L’API bancaire distante n’a pas répondu sous 8000ms',
+                    fileLocation: 'src/integrations/bankConnector.js:144',
+                    metadata: {
+                        userId: 'usr_90122',
+                        ip: '90.112.44.8',
+                        endpoint: 'POST /api/v2/paiement/capture',
+                        browser: 'Chrome Mobile 131 (Android)'
+                    },
+                    rootCause: 'Latence réseau élevée vers la passerelle bancaire externe lors de la capture des fonds.',
+                    recommendedAction: '1. Vérifier le statut de la transaction dans le journal d’audit avant toute relance.\n2. Activer le mode dégradé si les timeouts persistent.',
+                    stackTrace: `TimeoutError: Socket hang up after 8000ms on bank-api.internal:443\n    at BankConnector.captureFunds (/app/src/integrations/bankConnector.js:144:27)`
+                },
+                'DISK_WARN': {
+                    severity: 'WARN',
+                    layer: 'Système / Stockage',
+                    component: 'Stockage',
+                    code: '89%',
+                    summary: 'StorageCapacityWarning : Partition /var/log saturée à 89% (reste 1.8 Go)',
+                    fileLocation: 'src/jobs/diskWatcher.js:29',
+                    metadata: {
+                        userId: 'system_daemon',
+                        ip: '127.0.0.1',
+                        endpoint: 'SYSTEM /var/log',
+                        browser: 'Systemd Health Agent'
+                    },
+                    rootCause: 'Les fichiers d’archives non compressés s’accumulent suite à un échec de la tâche logrotate.',
+                    recommendedAction: 'Forcer la rotation des logs : logrotate -f /etc/logrotate.conf.',
+                    stackTrace: `Warning: Disk threshold exceeded on /var/log (89% >= 85%)\n    at DiskWatcher.scanPartitions (/app/src/jobs/diskWatcher.js:29:11)`
+                },
+                'GW_429': {
+                    severity: 'WARN',
+                    layer: 'Serveur Web / API',
+                    component: 'API Gateway',
+                    code: '429',
+                    summary: 'RateLimitExceeded : 240 requêtes/min détectées depuis la même adresse IP',
+                    fileLocation: 'src/gateway/rateLimiter.js:38',
+                    metadata: {
+                        userId: 'usr_10492',
+                        ip: '185.220.101.4',
+                        endpoint: 'GET /api/v2/catalogue/recherche',
+                        browser: 'Python-urllib/3.11'
+                    },
+                    rootCause: 'Un script automatisé interroge l’API de recherche sans pause, déclenchant la protection anti-DDoS.',
+                    recommendedAction: 'Aucune panne : le Rate-Limiter protège le serveur. Bloquer l’IP si le comportement persiste.',
+                    stackTrace: `RateLimitWarning: Client 185.220.101.4 throttled (240 req/min > 100 max)\n    at RateLimiter.middleware (/app/src/gateway/rateLimiter.js:38:16)`
+                },
+                'INFO_200': {
+                    severity: 'INFO',
+                    layer: 'Serveur Web / API',
+                    component: 'API Gateway',
+                    code: '200',
+                    summary: 'Requête traitée avec succès : Consultation du profil utilisateur (34ms)',
+                    fileLocation: 'src/controllers/userController.js:24',
+                    metadata: {
+                        userId: 'usr_55210',
+                        ip: '192.168.1.55',
+                        endpoint: 'GET /api/v2/utilisateurs/profil',
+                        browser: 'Chrome 131.0 (Linux)'
+                    },
+                    rootCause: 'Fonctionnement normal de l’application.',
+                    recommendedAction: 'Aucune action requise.',
+                    stackTrace: `INFO [200 OK]: Request completed in 34ms.`
+                }
+            };
+
+            const item = scenarios[type];
+            const newLog = {
+                id: 'LOG-' + Date.now(),
+                timestampISO: new Date().toISOString(),
+                requestId: generateRequestId(),
+                status: item.severity === 'INFO' ? 'Résolu' : 'Ouvert',
+                ...item
+            };
+
+            logs.unshift(newLog);
+            saveLogs();
+            const icon = item.severity === 'ERROR' ? '🚨' : (item.severity === 'WARN' ? '⚠️' : '✅');
+            showToast(icon, `Événement [${item.severity} - ${item.component}] enregistré`);
+        }
+
+        // Ouverture de la modale de diagnostic
+        function openDiagnosticModal(id) {
+            const log = logs.find(l => l.id === id);
+            if (!log) return;
+
+            currentLogId = id;
+
+            const sevBadge = document.getElementById('modal-severity-badge');
+            sevBadge.textContent = `${log.severity} · ${log.code}`;
+            sevBadge.className = 'px-2.5 py-1 text-xs font-mono font-bold rounded-lg border ' + (
+                log.severity === 'ERROR' ? 'bg-rose-500/20 text-rose-300 border-rose-500/30' :
+                log.severity === 'WARN' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' :
+                'bg-sky-500/20 text-sky-300 border-sky-500/30'
+            );
+
+            const dt = formatLogDate(log.timestampISO);
+            document.getElementById('modal-layer-badge').textContent = log.layer || 'Serveur Web / API';
+            document.getElementById('modal-component-badge').textContent = log.component;
+            document.getElementById('modal-timestamp').textContent = `${dt.full} (${dt.rel})`;
+            document.getElementById('modal-reqid').textContent = log.requestId;
+            document.getElementById('modal-endpoint').textContent = log.metadata.endpoint;
+            document.getElementById('modal-userid').textContent = log.metadata.userId;
+            document.getElementById('modal-ip').textContent = log.metadata.ip;
+            document.getElementById('modal-browser').textContent = log.metadata.browser;
+            document.getElementById('modal-message').textContent = log.summary;
+            document.getElementById('modal-root-cause').textContent = log.rootCause;
+            document.getElementById('modal-action').textContent = log.recommendedAction;
+            document.getElementById('modal-file').textContent = log.fileLocation;
+            document.getElementById('modal-stack').textContent = log.stackTrace;
+
+            updateResolveButton(log.status);
+            document.getElementById('diagnostic-modal').classList.remove('hidden');
+        }
+
+        function updateResolveButton(status) {
+            const btn = document.getElementById('modal-resolve-btn');
+            if (status === 'Ouvert') {
+                btn.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20';
+                btn.innerHTML = '<span>✓ Marquer comme Résolu</span>';
+            } else {
+                btn.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 text-sm font-bold border border-white/[0.1] transition flex items-center justify-center gap-2';
+                btn.innerHTML = '<span>↺ Rouvrir l’incident</span>';
+            }
+        }
+
+        function toggleResolveCurrentLog() {
+            const log = logs.find(l => l.id === currentLogId);
+            if (!log) return;
+
+            log.status = log.status === 'Ouvert' ? 'Résolu' : 'Ouvert';
+            saveLogs();
+            renderLogs();
+            updateResolveButton(log.status);
+            showToast(log.status === 'Résolu' ? '✅' : '🔄', `Statut mis à jour : ${log.status}`);
+        }
+
+        function closeModal() {
+            document.getElementById('diagnostic-modal').classList.add('hidden');
+            currentLogId = null;
+        }
+
+        // Modale SDK
+        function openSdkModal() {
+            document.getElementById('sdk-modal').classList.remove('hidden');
+        }
+
+        function closeSdkModal() {
+            document.getElementById('sdk-modal').classList.add('hidden');
+        }
+
+        function copySdkCode() {
+            const code = document.getElementById('sdk-code-block').textContent;
+            copyTextToClipboard(code, '📋', 'Code SDK copié dans le presse-papiers !');
+        }
+
+        // Copier le rapport formaté pour l'équipe de développement
+        function copyDevReport() {
+            const log = logs.find(l => l.id === currentLogId);
+            if (!log) return;
+            const dt = formatLogDate(log.timestampISO);
+
+            const reportMarkdown = `### 🚨 Rapport d'incident technique — ${log.requestId}
+- **Sévérité :** ${log.severity} (Code ${log.code})
+- **Niveau d'architecture :** ${log.layer || 'Serveur Web / API'}
+- **Composant impacté :** ${log.component}
+- **Date & Heure :** ${dt.full} (${dt.rel})
+- **Fichier source :** \`${log.fileLocation}\`
+- **Contexte :** Endpoint \`${log.metadata.endpoint}\` | User: \`${log.metadata.userId}\` | IP: \`${log.metadata.ip}\`
+
+#### Message d'erreur
+\`\`\`text
+${log.summary}
+\`\`\`
+
+#### 🔍 Analyse de la cause racine
+${log.rootCause}
+
+#### 🛠️ Action recommandée
+${log.recommendedAction}
+
+#### Stack Trace
+\`\`\`text
+${log.stackTrace}
+\`\`\``;
+
+            copyTextToClipboard(reportMarkdown, '📋', 'Rapport Markdown copié ! Prêt à être envoyé aux devs');
+        }
+
+        function copyTextToClipboard(text, icon, message) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast(icon, message);
+            } catch (e) {
+                showToast('⚠️', 'Impossible de copier automatiquement');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        // Export JSON / CSV
+        function exportLogs(format) {
+            if (logs.length === 0) {
+                showToast('⚠️', 'Aucun log à exporter');
+                return;
+            }
+
+            let content = '';
+            let mimeType = '';
+            let fileName = `logs-diagnostic-${new Date().toISOString().slice(0, 10)}.${format}`;
+
+            if (format === 'json') {
+                content = JSON.stringify(logs, null, 2);
+                mimeType = 'application/json';
+            } else {
+                const headers = ['ID', 'Horodatage_ISO', 'Severite', 'Niveau', 'Composant', 'Code', 'Request_ID', 'Statut', 'Message', 'Endpoint'];
+                const rows = logs.map(l => [
+                    l.id,
+                    `"${l.timestampISO}"`,
+                    l.severity,
+                    `"${l.layer || ''}"`,
+                    l.component,
+                    l.code,
+                    l.requestId,
+                    l.status,
+                    `"${l.summary.replace(/"/g, '""')}"`,
+                    `"${l.metadata.endpoint}"`
+                ].join(','));
+                content = [headers.join(','), ...rows].join('\n');
+                mimeType = 'text/csv;charset=utf-8;';
+            }
+
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('📥', `Fichier ${fileName} téléchargé avec succès`);
+        }
+
+        // Notification Toast
+        let toastTimer;
+        function showToast(icon, text) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-icon').textContent = icon;
+            document.getElementById('toast-message').textContent = text;
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3200);
+        }
+
+        // Fermeture modales au clic extérieur
+        document.getElementById('diagnostic-modal').addEventListener('click', function(e) {
+            if (e.target === this) closeModal();
+        });
+        document.getElementById('sdk-modal').addEventListener('click', function(e) {
+            if (e.target === this) closeSdkModal();
+        });
+
+        window.onload = initApp;
+    </script>
+</body>
+</html>
