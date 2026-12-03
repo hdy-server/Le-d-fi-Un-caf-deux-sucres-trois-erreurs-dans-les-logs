@@ -11,7 +11,15 @@ from contextlib import closing
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request, jsonify, g, Response, send_from_directory, has_request_context
 
-DB_PATH = os.environ.get("NDI_LOGS_DB", "logs.db")
+def _pick_db_path():
+    """Chemin de la base. Si le dossier n'est pas inscriptible (ex. Vercel : disque en lecture seule),
+    on bascule sur /tmp, le seul endroit où l'on peut écrire."""
+    p = os.environ.get("NDI_LOGS_DB") or "logs.db"
+    if not os.access(os.path.dirname(os.path.abspath(p)), os.W_OK):
+        p = os.path.join("/tmp", os.path.basename(p) or "logs.db")
+    return p
+
+DB_PATH = _pick_db_path()
 ADMIN_TOKEN = os.environ.get("NDI_ADMIN_TOKEN", "ndi2026")  # À CHANGER
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ndi_static")
 SEV = {"INFO": 0, "WARNING": 1, "ERROR": 2, "CRITICAL": 3}
@@ -21,7 +29,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS logs(
  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, severity TEXT NOT NULL, source TEXT,
  component TEXT, message TEXT NOT NULL, stack TEXT, url TEXT, user_agent TEXT, app_version TEXT,
  session_id TEXT, correlation_id TEXT, breadcrumbs TEXT, extra TEXT, fingerprint TEXT,
- status TEXT DEFAULT 'open', assignee TEXT, note TEXT, resolved_at TEXT);
+ status TEXT DEFAULT 'open', assignee TEXT, note TEXT, resolved_at TEXT, layer TEXT);
 CREATE INDEX IF NOT EXISTS i_ts ON logs(ts);
 CREATE INDEX IF NOT EXISTS i_cid ON logs(correlation_id);
 CREATE INDEX IF NOT EXISTS i_fp ON logs(fingerprint);"""
@@ -30,6 +38,9 @@ SELECT = ("SELECT *, (SELECT COUNT(*) FROM logs l2 WHERE l2.fingerprint = logs.f
 
 # ---- Diagnostic par règles : (regex, cause probable, action, escalade) -> MODIFIABLE ----
 RULES = [
+    (r"operationalerror|programmingerror|sqlite3?\.|no such (table|column)|database is locked|\bsql:",
+     "Requête SQL en erreur ou base de données indisponible (table/colonne absente, syntaxe, verrou)",
+     "Vérifier la requête indiquée, l'existence des tables/colonnes et l'état de la base", "dev"),
     (r"connectionpool|pool exhausted|too many connections", "Saturation du pool de connexions à la base de données",
      "Chercher les requêtes lentes/verrous, augmenter le pool, redémarrer la BD si besoin", "ops"),
     (r"timeout|timed out|etimedout|504", "Délai dépassé : service lent ou injoignable",
@@ -49,11 +60,20 @@ RULES = [
      "Lire la stack côté serveur et transmettre aux développeurs", "dev"),
 ]
 
+LAYERS = ("interface", "code", "base", "api")
+
+def infer_layer(source, comp):
+    """Niveau du projet où l'erreur est survenue : interface / code / base / api."""
+    c = (comp or "").lower()
+    if re.search(r"base|database|\bdb\b|sql", c): return "base"
+    if re.search(r"api|service|web|nginx|apache|proxy", c): return "api"
+    return "interface" if source == "frontend" else "code"
+
 def diagnose(message="", component="", stack=""):
-    text = f"{message} {stack}".lower()
-    for rx, cause, action, who in RULES:
-        if re.search(rx, text):
-            return {"cause": cause, "action": action, "escalate": who}
+    for text in (str(message).lower(), f"{message} {stack}".lower()):   # le message d'abord, puis la stack
+        for rx, cause, action, who in RULES:
+            if re.search(rx, text):
+                return {"cause": cause, "action": action, "escalate": who}
     return {"cause": "Cause non identifiée automatiquement", "action": "Examiner la stack et le contexte", "escalate": "dev"}
 
 # ---- Utilitaires ----
@@ -66,6 +86,12 @@ def init_db():
     with closing(db()) as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        if "layer" not in [r[1] for r in c.execute("PRAGMA table_info(logs)")]:  # migration d'une ancienne base
+            c.execute("ALTER TABLE logs ADD COLUMN layer TEXT")
+            for r in c.execute("SELECT id, source, component FROM logs").fetchall():
+                c.execute("UPDATE logs SET layer=? WHERE id=?", (infer_layer(r["source"], r["component"]), r["id"]))
+        c.execute("CREATE INDEX IF NOT EXISTS i_layer ON logs(layer)")
+        c.commit()
 
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -124,10 +150,11 @@ def store(e, source="frontend"):
            clip(e.get("app_version"), 50), clip(e.get("session_id"), 80),
            clip(e.get("correlation_id") or (request.headers.get("X-Correlation-ID") if ctx else None), 80),
            json.dumps(redact_obj(e.get("breadcrumbs")), ensure_ascii=False)[:4000] if e.get("breadcrumbs") else None,
-           json.dumps(redact_obj(e.get("extra")), ensure_ascii=False)[:4000] if e.get("extra") else None, fp)
+           json.dumps(redact_obj(e.get("extra")), ensure_ascii=False)[:4000] if e.get("extra") else None, fp,
+           e.get("layer") if e.get("layer") in LAYERS else infer_layer(source, comp))
     with closing(db()) as c:
         cur = c.execute("INSERT INTO logs(ts,severity,source,component,message,stack,url,user_agent,app_version,"
-                        "session_id,correlation_id,breadcrumbs,extra,fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
+                        "session_id,correlation_id,breadcrumbs,extra,fingerprint,layer) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
         c.commit()
         return cur.lastrowid
 
@@ -139,6 +166,46 @@ def log_event(severity, component, message, **kw):
         return store({"severity": severity, "component": component, "message": message, **kw}, source="backend")
     except Exception:
         return None
+
+# ---- Niveau « base de données » : sqlite3.connect(..., factory=...) via db_connect ----
+def _log_db(e, sql):
+    if getattr(e, "_ndi", False):          # évite le double enregistrement (cursor + connexion)
+        return
+    try: e._ndi = True
+    except Exception: pass
+    log_event("ERROR", "Base de données", f"{type(e).__name__}: {e} | SQL: {redact_text(str(sql))[:300]}",
+              stack=traceback.format_exc(), layer="base")
+
+class _LoggedCursor(sqlite3.Cursor):
+    def execute(self, sql, *a):
+        try: return super().execute(sql, *a)
+        except sqlite3.Error as e: _log_db(e, sql); raise
+    def executemany(self, sql, *a):
+        try: return super().executemany(sql, *a)
+        except sqlite3.Error as e: _log_db(e, sql); raise
+
+class LoggedConnection(sqlite3.Connection):
+    def cursor(self, factory=_LoggedCursor): return super().cursor(factory)
+    def execute(self, sql, *a):
+        try: return super().execute(sql, *a)
+        except sqlite3.Error as e: _log_db(e, sql); raise
+
+def db_connect(path, **kw):
+    """Remplace sqlite3.connect : toute requête SQL en erreur est enregistrée (puis relancée)."""
+    return sqlite3.connect(path, factory=LoggedConnection, **kw)
+
+# ---- Niveau « API / serveur web » : appel HTTP sortant surveillé ----
+def call_api(url, timeout=5, component="API externe", **kw):
+    """Appelle une URL ; échec réseau, délai dépassé ou HTTP 4xx/5xx => enregistré puis relancé."""
+    import urllib.request, urllib.error
+    try:
+        with urllib.request.urlopen(url, timeout=timeout, **kw) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        log_event("ERROR" if e.code >= 500 else "WARNING", component, f"HTTP {e.code} sur {redact_text(url)}", layer="api"); raise
+    except Exception as e:
+        log_event("ERROR", component, f"{type(e).__name__}: {e} ({redact_text(url)})", layer="api",
+                  stack=traceback.format_exc()); raise
 
 def row_out(r):
     d = dict(r)
@@ -158,7 +225,7 @@ def build_where(a):
         w.append("ts >= ?"); p.append(norm_ts((datetime.now(timezone.utc) - timedelta(hours=a.get("hours", type=float))).isoformat()))
     if a.get("until"):
         w.append("ts < ?"); p.append(norm_ts(a["until"]))
-    for col in ("severity", "component", "status", "source", "correlation_id"):
+    for col in ("severity", "component", "status", "source", "correlation_id", "layer"):
         v = a.get(col)
         if v:
             w.append(f"{col} = ?"); p.append(v.upper() if col == "severity" else v)

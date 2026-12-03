@@ -25,7 +25,7 @@ dialog{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-
 dialog::backdrop{background:#000a}dl{display:grid;grid-template-columns:140px 1fr;gap:4px 10px}dt{color:var(--mu)}dd{margin:0;word-break:break-word}
 pre{background:#0b1220;padding:8px;border-radius:6px;overflow:auto;max-height:180px;margin:4px 0}
 .ev{display:flex;gap:10px;padding:5px 0;border-left:3px solid var(--bd);padding-left:10px;margin-left:6px}
-.root{border-color:#f87171}.hide{display:none}#login{max-width:340px;margin:60px auto}
+.root{border-color:#f87171}.hide{display:none}#range:not(.hide){display:flex;gap:8px}#login{max-width:340px;margin:60px auto}
 </style>
 </head>
 <body>
@@ -47,9 +47,11 @@ pre{background:#0b1220;padding:8px;border-radius:6px;overflow:auto;max-height:18
   <div class="filters">
     <select id="period" aria-label="Période">
       <option value="24h">Dernières 24 h</option><option value="yesterday">Hier</option><option value="1h">Dernière heure</option>
-      <option value="7d">7 jours</option><option value="all">Tout</option></select>
+      <option value="7d">7 jours</option><option value="all">Tout</option><option value="custom">Personnalisée…</option></select>
+    <span id="range" class="hide"><input type="datetime-local" id="from" aria-label="Du"><input type="datetime-local" id="to" aria-label="Au"></span>
     <select id="sev" aria-label="Gravité"><option value="">Toutes gravités</option><option>CRITICAL</option><option>ERROR</option><option>WARNING</option><option>INFO</option></select>
     <select id="comp" aria-label="Composant"><option value="">Tous composants</option></select>
+    <select id="layer" aria-label="Niveau"><option value="">Tous niveaux</option><option value="interface">Interface (navigateur)</option><option value="code">Code serveur</option><option value="base">Base de données</option><option value="api">API / serveur web</option></select>
     <select id="st" aria-label="Statut"><option value="">Tous statuts</option><option value="open">Ouvert</option><option value="in_progress">En cours</option><option value="resolved">Résolu</option></select>
     <select id="sort" aria-label="Tri"><option value="recent">Plus récents</option><option value="severity">Plus graves</option></select>
     <input id="q" type="search" placeholder="Rechercher…" aria-label="Rechercher">
@@ -75,6 +77,7 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 const fmt = ts => new Date(ts).toLocaleString("fr-FR");
+const LAYERS = { interface: "Interface", code: "Code serveur", base: "Base de données", api: "API / serveur web" };
 async function api(path, opt = {}) {
   const r = await fetch(path, { ...opt, headers: { "X-Admin-Token": TOKEN, "Content-Type": "application/json" } });
   if (r.status === 401) { logout(); throw new Error("401"); }
@@ -82,13 +85,15 @@ async function api(path, opt = {}) {
 }
 function period() {
   const v = $("period").value, now = new Date();
+  $("range").classList.toggle("hide", v !== "custom");
+  if (v === "custom") { const f = $("from").value, t = $("to").value; return { since: f ? new Date(f).toISOString() : "", until: t ? new Date(t).toISOString() : "" }; }
   if (v === "1h") return { hours: 1 }; if (v === "24h") return { hours: 24 }; if (v === "7d") return { hours: 168 };
   if (v === "yesterday") { const e = new Date(now); e.setHours(0, 0, 0, 0); const s = new Date(e); s.setDate(s.getDate() - 1); return { since: s.toISOString(), until: e.toISOString() }; }
   return {};
 }
 function qs(extra = {}) {
   const p = new URLSearchParams();
-  Object.entries({ ...period(), severity: $("sev").value, component: $("comp").value, status: $("st").value, q: $("q").value.trim(), ...extra })
+  Object.entries({ ...period(), severity: $("sev").value, layer: $("layer").value, component: $("comp").value, status: $("st").value, q: $("q").value.trim(), ...extra })
     .forEach(([k, v]) => { if (v !== "" && v != null) p.set(k, v); });
   return p.toString();
 }
@@ -119,8 +124,8 @@ function renderStats(s) {
 const badge = s => h("span", { class: "b b-" + s }, s);
 function renderLogs(items) {
   if (!items.length) return $("vLogs").replaceChildren(h("p", { class: "mu" }, "Aucun événement pour ces filtres."));
-  $("vLogs").replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, ...["Heure", "Gravité", "Composant", "Message", "×", "Statut"].map(x => h("th", {}, x)))),
-    h("tbody", {}, ...items.map(l => h("tr", {}, h("td", {}, fmt(l.ts)), h("td", {}, badge(l.severity)), h("td", {}, l.component),
+  $("vLogs").replaceChildren(h("table", {}, h("thead", {}, h("tr", {}, ...["Heure", "Gravité", "Composant", "Niveau", "Message", "×", "Statut"].map(x => h("th", {}, x)))),
+    h("tbody", {}, ...items.map(l => h("tr", {}, h("td", {}, fmt(l.ts)), h("td", {}, badge(l.severity)), h("td", {}, l.component), h("td", {}, LAYERS[l.layer] || l.layer || ""),
       h("td", {}, h("button", { class: "link", onclick: () => openDetail(l.id) }, l.message)),
       h("td", { class: "mu" }, l.occurrences > 1 ? "×" + l.occurrences : ""), h("td", { class: "st-" + l.status }, l.status))))));
 }
@@ -146,7 +151,7 @@ async function openDetail(id) {
   who.value = l.assignee || ""; note.value = l.note || "";
   dlg.replaceChildren(
     h("h2", { id: "dlgTitle" }, "Événement #" + l.id), h("dl", {},
-      ...row("Heure", fmt(l.ts) + " (" + l.ts + ")"), ...row("Gravité", badge(l.severity)), ...row("Source / composant", l.source + " / " + l.component),
+      ...row("Heure", fmt(l.ts) + " (" + l.ts + ")"), ...row("Gravité", badge(l.severity)), ...row("Source / composant", l.source + " / " + l.component), ...row("Niveau", LAYERS[l.layer] || l.layer || "n/a"),
       ...row("Message", l.message), ...row("Cause probable", d.cause), ...row("Action proposée", d.action),
       ...row("Escalade", d.escalate === "dev" ? "Transmettre aux développeurs" : "Intervention exploitation"),
       ...row("Page", l.url || "n/a"), ...row("Navigateur", l.user_agent || "n/a"), ...row("Version", l.app_version || "n/a"),
@@ -176,7 +181,7 @@ function showTab(t) { $("vLogs").classList.toggle("hide", t !== "logs"); $("vInc
 $("login").addEventListener("submit", async e => { e.preventDefault(); TOKEN = $("tok").value; sessionStorage.setItem("ndi_admin", TOKEN); $("loginErr").textContent = ""; await load(); if (!TOKEN) $("loginErr").textContent = "Mot de passe incorrect"; });
 $("logout").onclick = logout; $("exCsv").onclick = () => download("csv"); $("exJson").onclick = () => download("json");
 $("tabLogs").onclick = () => showTab("logs"); $("tabInc").onclick = () => showTab("inc");
-["period", "sev", "comp", "st", "sort"].forEach(i => $(i).addEventListener("change", load)); $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+["period", "sev", "comp", "layer", "from", "to", "st", "sort"].forEach(i => $(i).addEventListener("change", load)); $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
 setInterval(() => { if ($("auto").checked && !$("dlg").open && TOKEN) load(); }, 10000);
 if (TOKEN) load(); else logout();
 </script>

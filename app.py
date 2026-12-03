@@ -81,6 +81,18 @@ code{background:#0b1220;border:1px solid var(--bd);border-radius:4px;padding:1px
       <div class="meta"><span class="b">ERROR</span>Frontend-UI</div>
       <button onclick="Promise.reject(new Error('Promesse rejetée'))" aria-label="Provoquer une promesse rejetée">Provoquer</button>
     </section>
+    <section class="card s-error">
+      <h2>Requête SQL en erreur</h2>
+      <p>Interroge une table qui n'existe pas dans la base de données.</p>
+      <div class="meta"><span class="b">ERROR</span>Base de données</div>
+      <button onclick="fetch('/demo/sql')" aria-label="Provoquer une erreur SQL">Provoquer</button>
+    </section>
+    <section class="card s-error">
+      <h2>API externe en panne</h2>
+      <p>Appelle un service distant qui refuse la connexion.</p>
+      <div class="meta"><span class="b">ERROR</span>API externe</div>
+      <button onclick="fetch('/demo/api')" aria-label="Provoquer une panne d'API externe">Provoquer</button>
+    </section>
   </div>
 
   <ol class="how">
@@ -101,6 +113,17 @@ def index():
 @app.route("/demo/crash")
 def crash():
     return str(1 / 0)
+
+@app.route("/demo/sql")
+def demo_sql():
+    conn = ndi_logs.db_connect(":memory:")      # connexion surveillée
+    conn.execute("SELECT * FROM commandes_inexistantes WHERE id = 42")
+    return "ok"
+
+@app.route("/demo/api")
+def demo_api():
+    ndi_logs.call_api("http://127.0.0.1:9/paiement?token=abc", timeout=2)   # appel surveillé
+    return "ok"
 
 if __name__ == "__main__":
     app.run(port=5000, debug=True)
